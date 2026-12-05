@@ -109,22 +109,28 @@ The `max_ss_125C_3v00` corner is the FD 5 V-cell voltage problem (#1/#40),
 pursued as a waiver — not a closure claim. The worst SS path is still in
 `u_remod` (CIFF3): `u_remod.term_step[3]` → `u_remod.interp_q[5]`.
 
-## Not re-run for this netlist
+## Extended checks (re-run on job 8671)
 
-These were established on the job-5682 GDS/netlist and have **not** been
-repeated against job 5861 or 8671. Treat them as owed, not carried:
+These four checks were last run on job 5682 and owed since. All were re-run
+on 8671 with the same recipes (5732/5733, 5719, 5687, 5742), adapted only for
+paths, all on `chipathon26`:
 
-- **Bridged-GDS LVS** (job 5732 + negative control 5733,
-  `reports/bridged_macro_lvs/`): the flow LVS above extracts from the DEF and
-  never sees the bridges. The bridge geometry and the keepout are unchanged,
-  and the DEF ring check above passes, but the bridged-GDS extraction itself
-  has not been rerun.
-- **A40 tile seam trace** (job 5719, `planning/a40-bridge-tile-lvs-selfcheck.md`).
-- **Standalone `min_ff` hold STA** (min-RC SPEF + `ff_n40C_3v60`; job 5687
-  gave +0.12 ns on 5682). The flow corners above are not a min-RC fast corner
-  (Open Risks #41/#54).
-- **SS at the raised rail** (`ss_125C_4v50` liberty swap; job 5742 gave
-  +3.39 ns on 5682).
+| Check | Job | Result |
+|---|---|---|
+| **Bridged-GDS LVS**: Magic extraction from the bridged GDS (md5 `f02069fd…`), std cells LEF-abstracted, netgen `-blackbox` vs `pnl/trouper_top.pnl.v` | 9494 | **Circuits match uniquely**, 40962 devices / 40968 nets on both sides |
+| …negative control: same recipe on a copy with an M1 VDD↔VSS short injected at x=800 µm, y[500,545] | 9495 | Fails as it must: "Ports VSS and VDD are electrically shorted", net-count mismatch, "Netlists do not match" |
+| **A40 tile seam trace**: swap the bridged A40 into `SSCS_2026_01` (snapshot `2026-09-07T1200Z`, newer than the v6 tile 5719 used), XOR, then KLayout connectivity trace | 9496 | XOR: 0 polygons changed outside the A40 halo on any layer (cont…m5). Trace: all 12 checks pass, and the report is field-for-field identical to 5719. Core VDD/VSS reach chip `A40_VDD`/shared VSS, VDD ≠ VSS, no foreign labels on either rail, all 12 bridge stacks on-net, 25 signal pads checked with no rail short |
+| **Standalone `min_ff` hold STA**: `ff_n40C_3v60` liberty + min-RC SPEF + ODB, plus host-SPI GLS at that SDF (`MINIMUM`) | 9497 | Hold worst slack **+0.12 ns**, TNS 0 (5682: +0.12 ns). GLS at min_ff: PASS, all markers |
+| **SS at the raised rail**: `honest_sta.tcl` with max SPEF + signoff SDC v25_b6 | 9498 | `ss_125C_3v00`: WNS −15.72 ns / TNS −1165.3 ns. **`ss_125C_4v50`: WNS +1.30 ns, TNS 0**, hold +0.91 ns. 5682 had +3.39 ns, so margin at 4.5 V is down 2.1 ns |
+
+The tile seam trace's two hard-coded single-point pad probes
+(`dvdd_pad_probe`/`dvss_pad_probe`) land on the opposite rail. That is the
+same probe-placement artifact as in 5719, documented in the SSCS_2026
+`a40_lvs_selfcheck/SEAM_RESULT.md`. The authoritative short test is the
+net-identity check, which passes.
+
+Assembled-die device LVS of the full tile is still integrator scope (Open
+Risk #53).
 
 ## Known gaps (carried, not signed off)
 
@@ -132,7 +138,8 @@ repeated against job 5861 or 8671. Treat them as owed, not carried:
   **better than 5861's −19.06 ns / −1199.1 ns** but still short of 5682's
   −12.90 ns. The `sc_detector` change is tiny, so treat the +3.2 ns as P&R
   run-to-run variation, not an RTL win. The worst path is `u_remod`. The #1/#40
-  voltage waiver applies.
+  voltage waiver applies, and SS closes at 4.5 V with +1.30 ns (job 9498),
+  less margin than 5682's +3.39 ns.
 - **Max slew / max cap**, flow STA (violating pins):
 
   | Corner | Max slew | Max cap |
