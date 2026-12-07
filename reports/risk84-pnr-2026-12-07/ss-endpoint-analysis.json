@@ -1,0 +1,129 @@
+{
+  "baseline": {
+    "reg_reg_violations_by_named_endpoint_prefix": {
+      "u_tacc": 134,
+      "u_remod": 117,
+      "u_psram": 25,
+      "n_acc": 18,
+      "sc_lock_snap_dbg": 11,
+      "dec_pack_q": 8,
+      "noise_drain_cnt": 6,
+      "dec_i": 6,
+      "u_dcr": 4,
+      "training_armed": 1,
+      "REMOD_A_Q_OUT": 1,
+      "REMOD_A_I_OUT": 1,
+      "sc_eval_start_pulse": 1,
+      "noise_eval_seen": 1,
+      "comb_y_i": 1
+    },
+    "worst_psram_paths": [
+      {
+        "slack_ns": -11.160829,
+        "start_register": "u_psram.lat_timing_ref_bb[0]",
+        "end_register": "u_psram.buf_base[22]"
+      },
+      {
+        "slack_ns": -10.213974,
+        "start_register": "u_psram.lat_timing_ref_bb[0]",
+        "end_register": "u_psram.buf_base[21]"
+      },
+      {
+        "slack_ns": -9.059545,
+        "start_register": "u_psram.lat_timing_ref_bb[0]",
+        "end_register": "u_psram.buf_base[20]"
+      },
+      {
+        "slack_ns": -6.325632,
+        "start_register": "u_psram.lat_iq_sample_cnt_bb[0]",
+        "end_register": "u_psram.buf_base[19]"
+      },
+      {
+        "slack_ns": -5.635013,
+        "start_register": "u_psram.lat_iq_sample_cnt_bb[0]",
+        "end_register": "u_psram.buf_base[18]"
+      },
+      {
+        "slack_ns": -5.507808,
+        "start_register": "u_psram.lat_iq_sample_cnt_bb[0]",
+        "end_register": "u_psram.buf_base[17]"
+      },
+      {
+        "slack_ns": -3.955698,
+        "start_register": "u_pcfsm.packet_active_ps",
+        "end_register": "u_psram.sub[2]"
+      },
+      {
+        "slack_ns": -3.138041,
+        "start_register": "u_pcfsm.packet_active_ps",
+        "end_register": "u_psram.sub[3]"
+      }
+    ]
+  },
+  "fixed": {
+    "reg_reg_violations_by_named_endpoint_prefix": {
+      "u_psram": 155,
+      "u_remod": 115,
+      "u_tacc": 84,
+      "Zdiag": 44,
+      "dec_i": 28,
+      "dec_pack_q": 28,
+      "rpl_q": 27,
+      "rpl_i": 25,
+      "n_acc": 15,
+      "comb_y_q": 7,
+      "psram_sio_out_c": 4,
+      "u_dcr": 4,
+      "comb_y_i": 3,
+      "psram_sio_oe_c": 2,
+      "noise_drain_cnt": 2,
+      "REMOD_A_Q_OUT": 1,
+      "REMOD_A_I_OUT": 1,
+      "psram_ce_n_c": 1,
+      "psram_buf_active": 1,
+      "rpl_valid": 1
+    },
+    "worst_psram_paths": [
+      {
+        "slack_ns": -11.384782,
+        "start_register": "u_psram.sub[2]",
+        "end_register": "u_psram.sub[4]"
+      },
+      {
+        "slack_ns": -10.880786,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.sub[0]"
+      },
+      {
+        "slack_ns": -10.601181,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.sub[2]"
+      },
+      {
+        "slack_ns": -10.597393,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.sub[5]"
+      },
+      {
+        "slack_ns": -10.51701,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.sub[1]"
+      },
+      {
+        "slack_ns": -10.365174,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.sub[3]"
+      },
+      {
+        "slack_ns": -7.97754,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.cur_wr[11]"
+      },
+      {
+        "slack_ns": -7.43853,
+        "start_register": "u_psram.sub[1]",
+        "end_register": "u_psram.cur_wr[12]"
+      }
+    ]
+  }
+}

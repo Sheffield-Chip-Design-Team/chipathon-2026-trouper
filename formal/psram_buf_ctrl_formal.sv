@@ -49,6 +49,8 @@ module psram_buf_ctrl_formal (
     input  wire        clr_err,
     input  wire        W_commit,
     input  wire        packet_end,
+    input  wire        packet_end_pending,
+    input  wire        qpi_step,
     input  wire        sc_lock,
     input  wire        sc_lock_prev,
     input  wire [31:0] iq_sample_cnt,
@@ -183,6 +185,11 @@ module psram_buf_ctrl_formal (
     reg        packet_end_q, buf_base_valid_q, buf_active_q, clr_err_q, qpi_busy_q, psram_en_q;
     reg        qe_init_done_q, qspi_owner_q, W_commit_q, replay_active_q;
     reg        wait_armed_q;
+    reg end_pending_q, qpi_step_q;
+    reg [22:0] wr_ptr_q;
+    reg replay_exit_q;
+    wire draining_write = state == S_REPLAY && qpi_busy && sub <= 6'd25;
+    wire replay_exit = state == S_REPLAY && (packet_end || packet_end_pending) && !draining_write;
     reg [15:0] wait_cnt_q;
     reg [22:0] rd_ptr_q;
     reg [5:0]  sub_q;
@@ -194,6 +201,10 @@ module psram_buf_ctrl_formal (
 
     always @(posedge clk_32m or negedge rst_n) begin
         if (!rst_n) begin
+            end_pending_q <= 1'b0;
+            qpi_step_q <= 1'b0;
+            wr_ptr_q <= 23'd0;
+            replay_exit_q <= 1'b0;
             state_q           <= S_UNINIT;
             packet_end_q      <= 1'b0;
             buf_base_valid_q  <= 1'b0;
@@ -213,6 +224,10 @@ module psram_buf_ctrl_formal (
             td_edge_q         <= 1'b0;
             td_prev_m         <= 1'b0;
         end else begin
+            end_pending_q <= packet_end_pending;
+            qpi_step_q <= qpi_step;
+            wr_ptr_q <= wr_ptr;
+            replay_exit_q <= replay_exit;
             state_q           <= state;
             packet_end_q      <= packet_end;
             buf_base_valid_q  <= buf_base_valid;
@@ -423,6 +438,24 @@ module psram_buf_ctrl_formal (
         if (rst_n && replay_missed_q && !clr_err_q)
             a_replay_missed_sticky: assert (replay_missed);
 
+    // Risk #84: a pending end may retain replay only through write completion.
+    // sub is the ranking function: every qpi_step advances it and exit is
+    // mandatory at 26. With production QPI_CLK_DIV=1 this bounds deferral
+    // to 26 clocks, without assuming that packet_end avoids a write.
+    always @(posedge clk_32m) if (rst_n) begin
+        if (packet_end_pending)
+            a_end_pending_scope: assert (state == S_REPLAY && qpi_busy && sub <= 6'd26);
+        if (state_q == S_REPLAY && qpi_busy_q && sub_q <= 6'd25 &&
+            (packet_end_q || end_pending_q)) begin
+            a_end_write_not_aborted: assert (state == S_REPLAY && qpi_busy && packet_end_pending);
+            a_end_write_progress: assert (sub == sub_q + (qpi_step_q ? 6'd1 : 6'd0));
+            if (qpi_step_q && sub_q == 6'd25)
+                a_end_write_commits: assert (wr_ptr == ((wr_ptr_q + 23'd8) & 23'h7fffff));
+        end
+        if (replay_exit_q)
+            a_end_pending_clears: assert (!packet_end_pending);
+    end
+
     // sample_skip only sets under the documented condition.
     reg sample_skip_q2;
     always @(posedge clk_32m or negedge rst_n)
@@ -466,11 +499,12 @@ module psram_buf_ctrl_formal (
             a_buf_base_valid_matches_active: assert (buf_active == (buf_base_valid || bufbase_pending));
 
     always @(posedge clk_32m)
-        if (rst_n && packet_end_q)
+        if (rst_n && (replay_exit_q ||
+            (packet_end_q && state_q == S_WRITE)))
             a_buf_active_clears_on_end: assert (!buf_active);
 
     // replay_active and (state==S_REPLAY) are exact lockstep — both set
-    // together on the margin-met cycle, both cleared together on packet_end.
+    // together on the margin-met cycle, both cleared together on drained exit.
     always @(posedge clk_32m)
         if (rst_n)
             a_replay_active_matches_state: assert (replay_active == (state == S_REPLAY));
@@ -481,7 +515,7 @@ module psram_buf_ctrl_formal (
         else        replaying_at_end_q <= (state == S_REPLAY) && packet_end;
 
     always @(posedge clk_32m)
-        if (rst_n && replaying_at_end_q)
+        if (rst_n && replay_exit_q)
             a_replay_clears_on_end: assert (!replay_active && state == S_WRITE);
 
     // -----------------------------------------------------------------------
