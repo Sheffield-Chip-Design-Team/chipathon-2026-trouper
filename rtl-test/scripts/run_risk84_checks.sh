@@ -1,6 +1,6 @@
 #!/bin/bash
 set -uo pipefail
-export DESIGN_ROOT=/foss/designs/risk84_trial_20261207/fixed
+export DESIGN_ROOT=/foss/designs/risk84_trial_20261207_phaseflag_v2/fixed
 OUT=${RUN_DIR:-/foss/runs}/risk84_checks
 mkdir -p "$OUT"
 export RUN_DIR="$OUT"

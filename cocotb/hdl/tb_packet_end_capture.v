@@ -9,6 +9,7 @@ module tb_packet_end_capture;
   reg iq_valid = 0;
   reg [63:0] sample_word = 0;
   reg [31:0] iq_cnt = 0, timing_ref = 0;
+  reg [15:0] replay_delay = 4;
   wire sck, sck_en, ce_n; wire [3:0] sio_out, sio_oe;
   // Pad boundary copied from trouper_top.v (Open Risk #69): every PSRAM output
   // is relaunched on the falling edge, SCK is gated from the relaunched enable,
@@ -36,7 +37,7 @@ module tb_packet_end_capture;
     .iq_i3(sample_word[15:8]), .iq_q3(sample_word[7:0]),
     .iq_valid(iq_valid), .sc_lock(sc_lock), .timing_ref(timing_ref),
     .iq_sample_cnt(iq_cnt), .training_done(training_done),
-    .replay_delay_samples(16'd4), .replay_backdate_syms(2'd0),
+    .replay_delay_samples(replay_delay), .replay_backdate_syms(2'd0),
     .W_commit(W_commit), .packet_end(packet_end), .packet_active(packet_active),
     .clr_err(1'b0),
     .sck(sck), .sck_en_o(sck_en), .ce_n(ce_n), .sio_out(sio_out), .sio_in(pad_sio_in_q), .sio_oe(sio_oe),

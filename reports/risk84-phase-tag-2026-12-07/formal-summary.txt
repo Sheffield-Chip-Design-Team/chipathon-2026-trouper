@@ -1,0 +1,12 @@
+SBY 20:30:54 [/foss/runs/risk84_checks/formal] engine_0.induction: ##   0:15:24  waiting for solver (15 minutes)
+SBY 20:34:52 [/foss/runs/risk84_checks/formal] engine_0.induction: ##   0:19:23  Temporal induction successful.
+SBY 20:34:52 [/foss/runs/risk84_checks/formal] engine_0.induction: ##   0:19:23  Status: passed
+SBY 20:34:52 [/foss/runs/risk84_checks/formal] engine_0.induction: finished (returncode=0)
+SBY 20:34:52 [/foss/runs/risk84_checks/formal] engine_0.induction: Status returned by engine for induction: pass
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] summary: Elapsed clock time [H:MM:SS (secs)]: 0:19:24 (1164)
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] summary: Elapsed process time [H:MM:SS (secs)]: 0:29:04 (1744)
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] summary: engine_0 (smtbmc) returned pass for basecase
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] summary: engine_0 (smtbmc) returned pass for induction
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] summary: engine_0 did not produce any traces
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] summary: successful proof by k-induction.
+SBY 20:34:53 [/foss/runs/risk84_checks/formal] DONE (PASS, rc=0)

@@ -3,7 +3,7 @@ set -euo pipefail
 export PDK_ROOT=/foss/pdks PDK=gf180mcuD STD_CELL_LIBRARY=gf180mcu_fd_sc_mcu7t5v0
 TRIAL_VARIANT=${TRIAL_VARIANT:-fixed}
 case "$TRIAL_VARIANT" in baseline|fixed) ;; *) exit 2;; esac
-INPUT=/foss/designs/risk84_trial_20261207/$TRIAL_VARIANT
+INPUT=/foss/designs/risk84_trial_20261207_phaseflag_v2/$TRIAL_VARIANT
 OUT=${RUN_DIR:-/foss/runs}/risk84_$TRIAL_VARIANT
 mkdir -p "$OUT/run" "$OUT/inputs"
 exec > >(stdbuf -oL tee "$OUT/pnr.log") 2>&1

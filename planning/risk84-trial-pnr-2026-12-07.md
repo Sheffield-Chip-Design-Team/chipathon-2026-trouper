@@ -1,5 +1,9 @@
 # Risk #84 matched trial P&R — 2026-12-07
 
+**Update:** the registered-phase refinement and its improved control timing
+are documented in [the follow-up trial](risk84-phase-tag-refinement-2026-12-07.md).
+The measurements below describe the earlier range-gated implementation.
+
 Both full P&R flows completed successfully, with clean Magic DRC, LVS,
 GDS XOR, routing DRC and antenna checks. The fix costs 0.65% more placed
 standard-cell area. Worst setup slack improves, but SS total negative slack

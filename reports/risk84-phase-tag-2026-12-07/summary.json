@@ -1,0 +1,166 @@
+{
+  "date": "2026-12-07",
+  "variants": {
+    "control": {
+      "job": 9647,
+      "state": "DONE",
+      "exit_code": 0,
+      "run_directory": "/srv/eda/runs/timothyn-dev/lora-mimo/9647/risk84_baseline/run",
+      "config_sha256": "39a2ff8169abf0fc654bd6192b65ebd9f7940e492a3a64db1a6e2af02492f61c",
+      "controller_sha256": "075b798e681d9cf1f49812b8d5a166b8c44230e766282ecb9e411b5105d09ce8",
+      "flops": 5601,
+      "stdcell_area_um2": 1288680,
+      "stdcell_count": 52911,
+      "utilization": 0.726834,
+      "corners": {
+        "nom_tt_025C_3v30": {
+          "setup_ws_ns": 5.190116927582038,
+          "setup_tns_ns": 0,
+          "setup_violations": 0,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 4,
+          "max_cap_violations": 2
+        },
+        "max_ss_125C_3v00": {
+          "setup_ws_ns": -18.299993149923743,
+          "setup_tns_ns": -2055.511062207019,
+          "setup_violations": 341,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 8,
+          "max_cap_violations": 4
+        },
+        "max_ff_n40C_3v60": {
+          "setup_ws_ns": 8.311611190115817,
+          "setup_tns_ns": 0,
+          "setup_violations": 0,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 4,
+          "max_cap_violations": 3
+        }
+      },
+      "physical_checks": {
+        "magic__drc_error__count": 0,
+        "design__lvs_error__count": 0,
+        "design__xor_difference__count": 0,
+        "route__drc_errors": 0,
+        "antenna__violating__nets": 0,
+        "antenna__violating__pins": 0,
+        "design__critical_disconnected_pin__count": 0
+      },
+      "named_psram_ss_violations": 25,
+      "subcycle_ss_worst_slack_ns": -3.955698
+    },
+    "range_draft": {
+      "job": 9648,
+      "state": "DONE",
+      "exit_code": 0,
+      "run_directory": "/srv/eda/runs/timothyn-dev/lora-mimo/9648/risk84_fixed/run",
+      "config_sha256": "39a2ff8169abf0fc654bd6192b65ebd9f7940e492a3a64db1a6e2af02492f61c",
+      "controller_sha256": "f461f51904e79d2af711c82c3a363997ca34b3afae30652dfd616e275d71c1c4",
+      "flops": 5602,
+      "stdcell_area_um2": 1297120,
+      "stdcell_count": 52765,
+      "utilization": 0.731594,
+      "corners": {
+        "nom_tt_025C_3v30": {
+          "setup_ws_ns": 5.494897137278747,
+          "setup_tns_ns": 0,
+          "setup_violations": 0,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 2,
+          "max_cap_violations": 0
+        },
+        "max_ss_125C_3v00": {
+          "setup_ws_ns": -16.090922827396174,
+          "setup_tns_ns": -2220.546156468842,
+          "setup_violations": 553,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 14,
+          "max_cap_violations": 6
+        },
+        "max_ff_n40C_3v60": {
+          "setup_ws_ns": 8.51701844269234,
+          "setup_tns_ns": 0,
+          "setup_violations": 0,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 2,
+          "max_cap_violations": 0
+        }
+      },
+      "physical_checks": {
+        "magic__drc_error__count": 0,
+        "design__lvs_error__count": 0,
+        "design__xor_difference__count": 0,
+        "route__drc_errors": 0,
+        "antenna__violating__nets": 0,
+        "antenna__violating__pins": 0,
+        "design__critical_disconnected_pin__count": 0
+      },
+      "named_psram_ss_violations": 155,
+      "subcycle_ss_worst_slack_ns": -11.384782
+    },
+    "phase_refinement": {
+      "job": 9654,
+      "state": "DONE",
+      "exit_code": 0,
+      "run_directory": "/srv/eda/runs/timothyn-dev/lora-mimo/9654/risk84_fixed/run",
+      "config_sha256": "39a2ff8169abf0fc654bd6192b65ebd9f7940e492a3a64db1a6e2af02492f61c",
+      "controller_sha256": "9788c0b19fdd52492e7e3df99e0096bd9fc3a8111af54cafec20e74ec6e4026b",
+      "flops": 5603,
+      "stdcell_area_um2": 1294230,
+      "stdcell_count": 53130,
+      "utilization": 0.729961,
+      "corners": {
+        "nom_tt_025C_3v30": {
+          "setup_ws_ns": 5.520345226079717,
+          "setup_tns_ns": 0,
+          "setup_violations": 0,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 0,
+          "max_cap_violations": 0
+        },
+        "max_ss_125C_3v00": {
+          "setup_ws_ns": -16.961390994026,
+          "setup_tns_ns": -1164.8305973921526,
+          "setup_violations": 309,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 5,
+          "max_cap_violations": 2
+        },
+        "max_ff_n40C_3v60": {
+          "setup_ws_ns": 8.534416082069464,
+          "setup_tns_ns": 0,
+          "setup_violations": 0,
+          "hold_wns_ns": 0,
+          "max_slew_violations": 0,
+          "max_cap_violations": 0
+        }
+      },
+      "physical_checks": {
+        "magic__drc_error__count": 0,
+        "design__lvs_error__count": 0,
+        "design__xor_difference__count": 0,
+        "route__drc_errors": 0,
+        "antenna__violating__nets": 0,
+        "antenna__violating__pins": 0,
+        "design__critical_disconnected_pin__count": 0
+      },
+      "named_psram_ss_violations": 52,
+      "subcycle_ss_worst_slack_ns": -4.12312
+    }
+  },
+  "verification": {
+    "functional_job": 9653,
+    "functional_passed": 116,
+    "functional_failed": 0,
+    "formal_job": 9653,
+    "formal_status": "PASS",
+    "formal_engine": "smtbmc basecase + k-induction",
+    "formal_seconds": 1164,
+    "equivalence_assertion": "a_replay_exit_predicate_equiv",
+    "capture_recheck_job": 9669,
+    "capture_recheck_cases": 65,
+    "capture_recheck_status": "PASS"
+  },
+  "area_increase_percent_vs_control": 0.4306732470434893
+}

@@ -50,6 +50,7 @@ module psram_buf_ctrl_formal (
     input  wire        W_commit,
     input  wire        packet_end,
     input  wire        packet_end_pending,
+    input  wire        replay_write_phase,
     input  wire        qpi_step,
     input  wire        sc_lock,
     input  wire        sc_lock_prev,
@@ -443,6 +444,12 @@ module psram_buf_ctrl_formal (
     // mandatory at 26. With production QPI_CLK_DIV=1 this bounds deferral
     // to 26 clocks, without assuming that packet_end avoids a write.
     always @(posedge clk_32m) if (rst_n) begin
+        // Prove exact equivalence to the reviewed draft's exit predicate.
+        // Idle is explicitly included; the tag is only meaningful when busy.
+        // This also covers a S_WRITE IQ launch on the replay-entry edge.
+        if (state == S_REPLAY)
+            a_replay_exit_predicate_equiv: assert (
+                (!qpi_busy || !replay_write_phase) == (!qpi_busy || sub >= 6'd26));
         if (packet_end_pending)
             a_end_pending_scope: assert (state == S_REPLAY && qpi_busy && sub <= 6'd26);
         if (state_q == S_REPLAY && qpi_busy_q && sub_q <= 6'd25 &&

@@ -331,6 +331,10 @@ module psram_buf_ctrl #(
     reg [5:0] sub;
     reg       qpi_busy;
     reg       packet_end_pending; // preserve live capture on replay packet end
+    // Phase tag, meaningful while replay is busy. Pre-arm it during idle
+    // so a S_WRITE capture launched on the replay-entry edge is tagged too.
+    // This removes the subcycle range decode from shared packet-end gating.
+    reg       replay_write_phase;
 
     reg [63:0] wr_data;  // {i0,q0,i1,q1,i2,q2,i3,q3} latched from iq_valid
     reg [63:0] rd_data;  // accumulated nibbles from PSRAM during read phase
@@ -499,6 +503,7 @@ module psram_buf_ctrl #(
             overflow       <= 1'b0;
             sample_skip    <= 1'b0;
             packet_end_pending <= 1'b0;
+            replay_write_phase <= 1'b0;
             state_dbg      <= 3'd0;
         end else begin
             if (qpi_step)
@@ -523,6 +528,9 @@ module psram_buf_ctrl #(
             rpl_valid    <= 1'b0;
             del_valid    <= 1'b0;
             state_dbg    <= state;
+            // A replay transaction always starts with its capture write.
+            // Also covers an idle S_WRITE -> S_REPLAY edge that launches IQ.
+            if (!qpi_busy) replay_write_phase <= 1'b1;
 
             // S_QE_INIT is excluded from the deferred-owner update: qpi_busy
             // is never set to 1 during S_QE_INIT (only S_WRITE/S_REPLAY touch
@@ -1165,11 +1173,13 @@ module psram_buf_ctrl #(
                 // ------------------------------------------------------------
                 S_REPLAY: begin
                     if (packet_end) packet_end_pending <= 1'b1;
-                    // Preserve every write subcycle. Leave once the write
-                    // has advanced wr_ptr; no replay read needs to finish.
+                    // replay_write_phase clears at write commit (sub25).
+                    // Exit on the following clock, exactly as the prior
+                    // range-test implementation, without decoding sub here.
                     if ((packet_end || packet_end_pending) &&
-                        (!qpi_busy || sub >= 6'd26)) begin
+                        (!qpi_busy || !replay_write_phase)) begin
                         packet_end_pending <= 1'b0;
+                        replay_write_phase <= 1'b0;
                         buf_base_valid  <= 1'b0;
                         buf_active      <= 1'b0;
                         bufbase_pending <= 1'b0;  // defensive: bufbase_pending
@@ -1242,6 +1252,7 @@ module psram_buf_ctrl #(
                                 ce_n   <= 1'b1;
                                 sio_oe <= 4'd0;
                                 wr_ptr <= (wr_ptr + {{(ABITS-4){1'b0}}, 4'd8}) & AMASK;
+                                replay_write_phase <= 1'b0;
                                 sub    <= 6'd26;
                             end
                             // ---- QPI READ: CMD 0xEB ----
@@ -1349,6 +1360,7 @@ module psram_buf_ctrl #(
         .W_commit       (W_commit),
         .packet_end     (packet_end),
         .packet_end_pending (packet_end_pending),
+        .replay_write_phase (replay_write_phase),
         .qpi_step       (qpi_step),
         .sc_lock        (sc_lock),
         .sc_lock_prev   (sc_lock_prev),
