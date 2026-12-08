@@ -79,6 +79,11 @@ module fpga_dsp_wrap #(
     // -----------------------------------------------------------------------
     input  wire        inj_en,
     input  wire        inj_valid,
+    // One-clock pulse from axi_inj_ctrl (LOOP_CTRL.MOD_SYNC): clear the
+    // injection sd_remod state at a fixed point of every loop pass. The
+    // inj_en mux stays on the injected stream, so the chip input is never
+    // interrupted. Test-stimulus only.
+    input  wire        inj_sync,
     input  wire signed [7:0] inj_i0, inj_q0,
     input  wire signed [7:0] inj_i1, inj_q1,
     input  wire signed [7:0] inj_i2, inj_q2,
@@ -187,18 +192,20 @@ module fpga_dsp_wrap #(
     // muxed onto hw_iq_i/hw_iq_q in place of the real SX1257 pins.
     // =========================================================================
     wire [3:0] inj_mod_i, inj_mod_q;
+    // en low for one clock (inj_sync) clears the stimulus modulators only;
+    // muxed_iq below still selects them on inj_en.
 
     sd_remod u_inj_remod0 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i0), .in_q(inj_q0),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[0]), .out_q(inj_mod_q[0]));
     sd_remod u_inj_remod1 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i1), .in_q(inj_q1),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[1]), .out_q(inj_mod_q[1]));
     sd_remod u_inj_remod2 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i2), .in_q(inj_q2),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[2]), .out_q(inj_mod_q[2]));
     sd_remod u_inj_remod3 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i3), .in_q(inj_q3),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[3]), .out_q(inj_mod_q[3]));
 
     wire [3:0] muxed_iq_i = inj_en ? inj_mod_i : hw_iq_i;

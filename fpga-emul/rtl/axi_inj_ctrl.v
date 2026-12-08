@@ -38,6 +38,26 @@
 //   0x30..0x3c CHn_COEFF R/W {gain_i,gain_q}, signed Q1.15, n=0..3
 //   0x40..0x4c CHn_NOISE R/W [7:0] noise scale (roughly 1/32 LSB units)
 //   0x50  NOISE_SEED  R/W deterministic run seed
+// Loop extension (Mode A soak, 2026-12-07).  Defaults (0) keep the one-shot
+// replay above bit-for-bit unchanged.
+//   0x54  LOOP_CTRL   R/W [0] LOOP_EN: restart at sample 0 after each pass
+//                         until abort.  [1] RESEED: reload the noise LFSRs at
+//                         every pass start, so noise is identical per pass.
+//                         [2] MOD_SYNC: pulse inj_sync for one clock with the
+//                         last sample of every pass (end of the gap), which
+//                         fpga_dsp_wrap uses to clear the injection sd_remod
+//                         state.  The stimulus modulator then starts every
+//                         pass from the same state, so the chip sees a
+//                         bit-identical (still uninterrupted) stream per pass.
+//                         Off by default: a free-running modulator is the
+//                         realistic case.  Test-stimulus only, not the ASIC.
+//   0x58  GAP_LEN     R/W samples appended to every pass after the capture.
+//                         They go through the same channel path with a zero
+//                         base sample, i.e. noise-only (all-zero if noise=0).
+//   0x5C  LOOP_COUNT  RO  passes completed (capture + gap) since start
+//   0x60  SAMPLE_COUNT RO samples paced out since start (capture + gap)
+// One pass is exactly CAP_LENGTH + GAP_LEN samples of INJ_PERIOD clocks each,
+// with no idle slot between passes, so pass k starts at sample k*L.
 //                         (32 MHz / 64 = 500 kHz, matching the decimator's
 //                         R=64 output rate that sd_remod expects)
 
@@ -73,6 +93,7 @@ module axi_inj_ctrl #(
     // Outputs to fpga_dsp_wrap (dsp_clk domain == s_axi_aclk)
     output wire        inj_en,
     output wire        inj_valid,
+    output wire        inj_sync,
     output wire signed [7:0] inj_i0, inj_q0,
     output wire signed [7:0] inj_i1, inj_q1,
     output wire signed [7:0] inj_i2, inj_q2,
@@ -182,6 +203,10 @@ module axi_inj_ctrl #(
     localparam [7:0] ADDR_COEFF0     = 8'h30;
     localparam [7:0] ADDR_NOISE0     = 8'h40;
     localparam [7:0] ADDR_NOISE_SEED = 8'h50;
+    localparam [7:0] ADDR_LOOP_CTRL  = 8'h54;
+    localparam [7:0] ADDR_GAP_LEN    = 8'h58;
+    localparam [7:0] ADDR_LOOP_COUNT = 8'h5C;
+    localparam [7:0] ADDR_SAMPLE_CNT = 8'h60;
 
     localparam CAPTURE_DEPTH = 1 << CAPTURE_ADDR_W;
 `ifdef SYNTHESIS
@@ -195,6 +220,9 @@ module axi_inj_ctrl #(
     reg replay_active, replay_done, replay_bad_start;
     reg replay_start_req, replay_abort_req;
     reg [CAPTURE_ADDR_W:0] replay_index;
+    reg        loop_en, loop_reseed, loop_mod_sync, inj_sync_r;
+    reg [31:0] gap_len, gap_index, loop_count, sample_count;
+    reg        in_gap;
     reg signed [15:0] coeff_i [0:3];
     reg signed [15:0] coeff_q [0:3];
     reg [7:0] noise_scale [0:3];
@@ -263,6 +291,10 @@ module axi_inj_ctrl #(
             replay_start_req <= 1'b0;
             replay_abort_req <= 1'b0;
             noise_seed <= 16'h1;
+            loop_en <= 1'b0;
+            loop_reseed <= 1'b0;
+            loop_mod_sync <= 1'b0;
+            gap_len <= 32'd0;
             for (ci = 0; ci < 4; ci = ci + 1) begin
                 coeff_i[ci] <= 16'sh7fff;
                 coeff_q[ci] <= 16'sh0000;
@@ -285,6 +317,9 @@ module axi_inj_ctrl #(
                     replay_abort_req <= wr_data[1];
                 end
                 ADDR_NOISE_SEED: noise_seed <= wr_data[15:0];
+                ADDR_LOOP_CTRL: begin loop_en <= wr_data[0]; loop_reseed <= wr_data[1];
+                                      loop_mod_sync <= wr_data[2]; end
+                ADDR_GAP_LEN:   gap_len <= wr_data;
                 ADDR_COEFF0: begin coeff_i[0] <= wr_data[31:16]; coeff_q[0] <= wr_data[15:0]; end
                 ADDR_COEFF0+4: begin coeff_i[1] <= wr_data[31:16]; coeff_q[1] <= wr_data[15:0]; end
                 ADDR_COEFF0+8: begin coeff_i[2] <= wr_data[31:16]; coeff_q[2] <= wr_data[15:0]; end
@@ -358,28 +393,42 @@ module axi_inj_ctrl #(
 
     reg        inj_valid_r;
     reg signed [7:0] i0_r, q0_r, i1_r, q1_r, i2_r, q2_r, i3_r, q3_r;
-    wire signed [7:0] replay_i = capture_data_r[15:8];
-    wire signed [7:0] replay_q = capture_data_r[7:0];
+    // In the gap the channel path sees a zero base sample (noise only).
+    wire signed [7:0] replay_i = in_gap ? 8'sd0 : capture_data_r[15:8];
+    wire signed [7:0] replay_q = in_gap ? 8'sd0 : capture_data_r[7:0];
     reg signed [31:0] mix_i, mix_q, noise_i, noise_q;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             inj_valid_r <= 1'b0;
+            inj_sync_r <= 1'b0;
             {i0_r,q0_r,i1_r,q1_r,i2_r,q2_r,i3_r,q3_r} <= 64'h0;
             replay_active <= 1'b0;
             replay_done <= 1'b0;
             replay_bad_start <= 1'b0;
             replay_index <= 0;
+            in_gap <= 1'b0;
+            gap_index <= 32'd0;
+            loop_count <= 32'd0;
+            sample_count <= 32'd0;
             for (ci = 0; ci < 4; ci = ci + 1) lfsr[ci] <= 16'h1 + ci;
         end else begin
             inj_valid_r <= 1'b0;
-            if (replay_abort_req) replay_active <= 1'b0;
+            inj_sync_r <= 1'b0;
+            if (replay_abort_req) begin
+                replay_active <= 1'b0;
+                in_gap <= 1'b0;
+            end
             if (replay_start_req) begin
                 replay_done <= 1'b0;
                 replay_bad_start <= ctrl_inj_en || (capture_length == 0);
                 if (!ctrl_inj_en && capture_length != 0) begin
                     replay_active <= 1'b1;
                     replay_index <= 0;
+                    in_gap <= 1'b0;
+                    gap_index <= 32'd0;
+                    loop_count <= 32'd0;
+                    sample_count <= 32'd0;
                     for (ci = 0; ci < 4; ci = ci + 1)
                         lfsr[ci] <= noise_seed ^ (16'h1d0f * (ci + 1));
                 end
@@ -399,10 +448,29 @@ module axi_inj_ctrl #(
                     noise_i = approx_gauss(lfsr[3]) * $signed({1'b0,noise_scale[3]}); noise_q = approx_gauss({lfsr[3][7:0],lfsr[3][15:8]}) * $signed({1'b0,noise_scale[3]});
                     i3_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q3_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
                     for (ci = 0; ci < 4; ci = ci + 1) lfsr[ci] <= lfsr_next(lfsr[ci]);
-                    if (replay_index + 1'b1 >= capture_length) begin
-                        replay_active <= 1'b0;
-                        replay_done <= 1'b1;
-                    end else replay_index <= replay_index + 1'b1;
+                    sample_count <= sample_count + 32'd1;
+                    if (!in_gap && replay_index + 1'b1 < capture_length)
+                        replay_index <= replay_index + 1'b1;
+                    else if (!in_gap && gap_len != 0) begin
+                        in_gap <= 1'b1;            // capture done, start gap
+                        gap_index <= 32'd0;
+                    end else if (in_gap && gap_index + 32'd1 < gap_len)
+                        gap_index <= gap_index + 32'd1;
+                    else begin                     // end of pass
+                        loop_count <= loop_count + 32'd1;
+                        in_gap <= 1'b0;
+                        gap_index <= 32'd0;
+                        replay_index <= 0;
+                        if (loop_en && !replay_abort_req) begin
+                            inj_sync_r <= loop_mod_sync;   // with this sample's inj_valid
+                            if (loop_reseed)       // overrides lfsr_next above
+                                for (ci = 0; ci < 4; ci = ci + 1)
+                                    lfsr[ci] <= noise_seed ^ (16'h1d0f * (ci + 1));
+                        end else begin
+                            replay_active <= 1'b0;
+                            replay_done <= 1'b1;
+                        end
+                    end
                 end else if (!inj_fifo_empty) begin
                     i0_r <= $signed(inj_fifo_rdata[63:56]);
                     q0_r <= $signed(inj_fifo_rdata[55:48]);
@@ -427,6 +495,7 @@ module axi_inj_ctrl #(
 
     assign inj_en    = ctrl_inj_en | replay_active;
     assign inj_valid = inj_valid_r;
+    assign inj_sync  = inj_sync_r;
     assign inj_i0 = i0_r; assign inj_q0 = q0_r;
     assign inj_i1 = i1_r; assign inj_q1 = q1_r;
     assign inj_i2 = i2_r; assign inj_q2 = q2_r;
@@ -448,6 +517,10 @@ module axi_inj_ctrl #(
                 ADDR_CAP_LENGTH: s_axi_rdata <= capture_length;
                 ADDR_REPLAY_STA: s_axi_rdata <= {28'd0, (capture_length != 0), replay_bad_start, replay_done, replay_active};
                 ADDR_NOISE_SEED: s_axi_rdata <= noise_seed;
+                ADDR_LOOP_CTRL:  s_axi_rdata <= {29'd0, loop_mod_sync, loop_reseed, loop_en};
+                ADDR_GAP_LEN:    s_axi_rdata <= gap_len;
+                ADDR_LOOP_COUNT: s_axi_rdata <= loop_count;
+                ADDR_SAMPLE_CNT: s_axi_rdata <= sample_count;
                 ADDR_COEFF0: s_axi_rdata <= {coeff_i[0],coeff_q[0]};
                 ADDR_COEFF0+4: s_axi_rdata <= {coeff_i[1],coeff_q[1]};
                 ADDR_COEFF0+8: s_axi_rdata <= {coeff_i[2],coeff_q[2]};

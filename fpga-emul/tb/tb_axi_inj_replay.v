@@ -12,7 +12,7 @@ module tb_axi_inj_replay;
     wire awready, wready, bvalid, arready, rvalid;
     wire [1:0] bresp, rresp;
     wire [31:0] rdata;
-    wire inj_en, inj_valid;
+    wire inj_en, inj_valid, inj_sync;
     wire signed [7:0] i0,q0,i1,q1,i2,q2,i3,q3;
     integer seen = 0, errors = 0;
 
@@ -22,7 +22,7 @@ module tb_axi_inj_replay;
       .s_axi_wvalid(wvalid), .s_axi_wready(wready), .s_axi_bresp(bresp), .s_axi_bvalid(bvalid),
       .s_axi_bready(bready), .s_axi_araddr(araddr), .s_axi_arprot(arprot), .s_axi_arvalid(arvalid),
       .s_axi_arready(arready), .s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid),
-      .s_axi_rready(rready), .inj_en(inj_en), .inj_valid(inj_valid), .inj_i0(i0), .inj_q0(q0),
+      .s_axi_rready(rready), .inj_en(inj_en), .inj_valid(inj_valid), .inj_sync(inj_sync), .inj_i0(i0), .inj_q0(q0),
       .inj_i1(i1), .inj_q1(q1), .inj_i2(i2), .inj_q2(q2), .inj_i3(i3), .inj_q3(q3));
 
     task wr(input [7:0] a, input [31:0] d);

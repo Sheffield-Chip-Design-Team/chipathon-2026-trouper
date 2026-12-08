@@ -101,6 +101,13 @@ obj_dir_inj_replay/Vtb_axi_inj_replay: tb/tb_axi_inj_replay.v $(RTL)/sync_fifo.v
 	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_inj_replay \
 	    --top-module tb_axi_inj_replay $^
 
+sim_inj_loop: obj_dir_inj_loop/Vtb_axi_inj_loop
+	$<
+
+obj_dir_inj_loop/Vtb_axi_inj_loop: tb/tb_axi_inj_loop.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v
+	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_inj_loop \
+	    --top-module tb_axi_inj_loop $^
+
 obj_dir_spi_reg/Vtb_fpga_spi_reg: tb/tb_fpga_spi_reg.v $(FPGA_SRCS) $(ASIC_SRCS)
 	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_spi_reg \
 	    --top-module tb_fpga_spi_reg $^

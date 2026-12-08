@@ -119,6 +119,10 @@ static void uart_boot_init(void) {
 #define INJ_COEFF(n)    (INJ_BASE + 0x30 + 4u*(n))
 #define INJ_NOISE(n)    (INJ_BASE + 0x40 + 4u*(n))
 #define INJ_NOISE_SEED  (INJ_BASE + 0x50)
+#define INJ_LOOP_CTRL   (INJ_BASE + 0x54)   /* [0] LOOP_EN [1] RESEED [2] MOD_SYNC */
+#define INJ_GAP_LEN     (INJ_BASE + 0x58)
+#define INJ_LOOP_COUNT  (INJ_BASE + 0x5C)
+#define INJ_SAMPLE_CNT  (INJ_BASE + 0x60)
 
 #define INJ_STATUS_FIFO_EMPTY (1u << 0)
 #define INJ_STATUS_FIFO_FULL  (1u << 1)
@@ -191,6 +195,8 @@ static void uart_boot_init(void) {
 #define REG_N_ACC_MID         0x22u
 #define REG_N_ACC_LO          0x23u
 #define REG_SC_DBG_FLAGS      0x26u
+#define REG_SC_FIRST_HIT      0x28u   /* 4 bytes, big-endian */
+#define REG_SC_LOCK_SNAP      0x2Cu   /* 4 bytes, big-endian */
 #define REG_PSRAM_CTRL         0x70u
 #define REG_PSRAM_STATUS       0x71u
 #define REG_PSRAM_DBG_ADDR_LO  0x72u
@@ -254,6 +260,7 @@ static void uart_boot_init(void) {
 #define MAGIC_INJECT        0x494E4A54u  /* "INJT" */
 #define MAGIC_CONTROL       0x43544C52u  /* "CTLR" */
 #define PKT_STATUS          2u
+#define PKT_SOAK            3u   /* per-event loop-soak record (Mode A) */
 
 #define MAX_INJ_SAMPLES     512u  /* max samples per inject UDP packet */
 
@@ -279,6 +286,9 @@ static void uart_boot_init(void) {
                                       * #72/#73): gives the scope/ILA a hardware trigger tied to a
                                       * *verified* failure instead of guessing at software timing.
                                       * rffe_nss_en is otherwise idle during no-AFE bench testing. */
+#define CMD_LOOP_CONFIG         16u  /* [5..8] GAP_LEN BE u32, [9] {MOD_SYNC,RESEED,LOOP_EN} */
+#define CMD_LOOP_START          17u  /* clear IRQs, enter soak mode, start looping replay */
+#define CMD_LOOP_STOP           18u  /* abort replay, leave soak mode */
 
 /* -----------------------------------------------------------------------
  * Ethernet helpers (identical to AFE eval firmware)
@@ -674,6 +684,71 @@ static void send_status_pkt(void) {
 }
 
 /* -----------------------------------------------------------------------
+ * Mode A loop soak (2026-12-07). While soak_mode is set the injector loops
+ * one BRAM capture forever and every IRQ_STATUS event becomes one UDP record
+ * (port 5006, type PKT_SOAK), so the host can check that every pass after
+ * the first is identical: SC_LOCK_SNAP/SC_FIRST_HIT advance by exactly one
+ * pass length, and Z/N_ACC/W/status repeat bit-for-bit. This is the only
+ * IRQ consumer in soak mode (the periodic status snapshot would otherwise
+ * read-and-clear IRQ_STATUS and race it).
+ * ----------------------------------------------------------------------- */
+static u8  soak_mode = 0;
+static u32 soak_seq  = 0;
+
+typedef struct {
+    u32 soak_seq;        /* record number since CMD_LOOP_START */
+    u32 loop_count;      /* INJ_LOOP_COUNT when the event was serviced */
+    u32 sample_count;    /* INJ_SAMPLE_CNT when the event was serviced */
+    u8  irq;             /* IRQ_STATUS bits handled by this record */
+    u8  packet_status;   /* PACKET_STATUS (0x1C) */
+    u8  sc_dbg_flags;    /* SC_DBG_FLAGS (0x26) */
+    u8  inj_status;      /* INJ_STATUS (bit 2 = underrun) */
+    u8  sc_first_hit[4]; /* valid when irq & CORR_LOCK */
+    u8  sc_lock_snap[4]; /* valid when irq & CORR_LOCK */
+    u8  n_acc[3];        /* valid when irq & TRAINING_DONE */
+    u8  pad;
+    u8  z[Z_MATRIX_LEN]; /* valid when irq & TRAINING_DONE (0x40-0x6F) */
+    u8  w_bank[W_BANK_LEN]; /* valid when irq & PACKET_DONE */
+} soak_rec_t;
+
+static void soak_service(void) {
+    soak_rec_t r;
+    u8 irq = reg_read(REG_IRQ_STATUS);
+    if (!irq) return;
+    memset(&r, 0, sizeof(r));
+    r.soak_seq     = soak_seq++;
+    r.loop_count   = INJ_RD(INJ_LOOP_COUNT);
+    r.sample_count = INJ_RD(INJ_SAMPLE_CNT);
+    r.irq          = irq;
+    r.packet_status = reg_read(REG_PACKET_STATUS);
+    r.sc_dbg_flags = reg_read(REG_SC_DBG_FLAGS);
+    r.inj_status   = (u8)INJ_RD(INJ_STATUS);
+    if (irq & IRQ_CORR_LOCK) {
+        reg_read_burst(REG_SC_FIRST_HIT, r.sc_first_hit, 4);
+        reg_read_burst(REG_SC_LOCK_SNAP, r.sc_lock_snap, 4);
+    }
+    if (irq & IRQ_TRAINING_DONE) {
+        reg_read_burst(REG_N_ACC_HI, r.n_acc, 3);
+        read_z_matrix(r.z);   /* reg_read_burst is capped at 16 bytes */
+    }
+    if (irq & IRQ_PACKET_DONE)
+        reg_read_burst(REG_W_BANK_BASE, r.w_bank, W_BANK_LEN);
+    reg_write(REG_IRQ_CLEAR, irq);
+    /* Same automatic MRC weight path as normal operation. */
+    if (irq & IRQ_TRAINING_DONE)
+        handle_training_done();
+
+    u16 payload_len = (u16)(12u + sizeof(soak_rec_t));
+    u8 *p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT, payload_len);
+    be32w(p, MAGIC_DATA); p[4]=PKT_SOAK; p[5]=0;
+    be16w(p+6, 1); be32w(p+8, udp_seq);
+    p += 12;
+    memcpy(p, &r, sizeof(r));
+    udp_seq++;
+    eth_send(TxBuf, (unsigned)(p - TxBuf + sizeof(soak_rec_t)));
+}
+
+/* -----------------------------------------------------------------------
  * Handle inject packet: host -> FPGA samples for the axi_inj_ctrl FIFO
  * (fpga_dsp_wrap's SD-modulator injection path -- see file header)
  * ----------------------------------------------------------------------- */
@@ -938,6 +1013,30 @@ static void handle_control_pkt(const u8 *payload, unsigned plen) {
         break;
     }
 
+    case CMD_LOOP_CONFIG:
+        if (plen < 10u) return;
+        INJ_WR(INJ_GAP_LEN, be32r(payload + 5));
+        INJ_WR(INJ_LOOP_CTRL, payload[9] & 0x7u);
+        xil_printf("CTRL: loop gap=%u ctrl=%u\r\n", (unsigned)be32r(payload + 5),
+                   (unsigned)(payload[9] & 0x7u));
+        break;
+
+    case CMD_LOOP_START:
+        INJ_WR(INJ_CTRL, 0u);
+        INJ_WR(INJ_REPLAY_CTRL, 2u);          /* stop anything in flight */
+        reg_write(REG_IRQ_CLEAR, 0xFFu);
+        soak_seq = 0;
+        soak_mode = 1;
+        INJ_WR(INJ_REPLAY_CTRL, 1u);
+        xil_printf("CTRL: loop soak start\r\n");
+        break;
+
+    case CMD_LOOP_STOP:
+        INJ_WR(INJ_REPLAY_CTRL, 2u);
+        soak_mode = 0;
+        xil_printf("CTRL: loop soak stop after %u records\r\n", (unsigned)soak_seq);
+        break;
+
     default:
         xil_printf("CTRL: unknown cmd %u\r\n", (unsigned)cmd);
         break;
@@ -1197,7 +1296,8 @@ int main(void) {
     while (1) {
         /* Poll the sticky training IRQ every pass. The CSR path is the same
          * internal SPI interface used by an external controller on silicon. */
-        service_training_irq();
+        if (soak_mode) soak_service();
+        else           service_training_irq();
 
 #if !MRC_BENCH_SELF_TRIGGER
         unsigned rlen = XEmacLite_Recv(&EmacInst, RxBuf);
@@ -1216,7 +1316,7 @@ int main(void) {
 
         /* Send a status snapshot roughly every ~50k loop iterations */
         loop_cnt++;
-        if (loop_cnt >= 50000u) {
+        if (!soak_mode && loop_cnt >= 50000u) {
             loop_cnt = 0;
             send_status_pkt();
         }

@@ -74,6 +74,65 @@ python3 fpga-emul/tools/run_replay_sweep.py \
 `0xB0` selects SC group / antenna 0 / selector 0: DBG0 is `sc_hit`, DBG1 is
 `sc_lock`. For the raw injected ΣΔ I/Q proof use `0x90` for both selectors.
 
+## Mode A loop soak — validated 2026-12-07
+
+Loops one BRAM capture in hardware (`axi_inj_ctrl` `LOOP_CTRL`/`GAP_LEN`,
+0x54/0x58; one pass = capture + gap samples with no idle slot) while the
+firmware streams one UDP record per IRQ (`CMD_LOOP_*` 16–18, `PKT_SOAK`).
+`tools/run_loop_soak.py` needs no reference model: identical input every
+pass means N_ACC/status must repeat and SC_LOCK_SNAP must not drift.
+Injector loop TB: `make sim_inj_loop` (SGE job 9697 PASS).
+
+- SC lock steps are not exactly L in general: `sc_clr` restarts the symbol
+  grid at packet end, so locks land at end + n·M and slide a few samples per
+  pass, wrapping back by M (sawtooth, mean exactly L). The checker requires
+  bounded residual (< M) and constant step mod M; Z/W identity is checked only
+  when the pass length is grid-locked (printed `--gap` hint).
+- Known-bad control (Open Risks #74 fix reverted, `arty_dsp_emul_loopsoak_bad.bit`)
+  with replay held off (`REPLAY_DELAY` 0x77/0x78 = 0xFFFF): N_ACC fell 1278 →
+  967, one per packet, and the lock residual drifted to −279 → FAIL. Current RTL
+  (`arty_dsp_emul_loopsoak_good.bit`): N_ACC 1279 every packet → PASS.
+- With the default replay delay, the reverted build also passes (311 packets,
+  zero drift): packets end in `S_REPLAY` with SC delay reads paused, so no TDM
+  burst is in flight at `sc_clr` and no count is lost. #74 only bit packets
+  ending outside replay.
+- Z jitter (±6 of 17383 per pass, grid-locked) came from the FPGA stimulus,
+  not the chip: the injection `sd_remod` state does not repeat per pass.
+  `--mod-sync` (`LOOP_CTRL[2]`, opt-in) clears those modulators for one clock
+  on the last gap sample of every pass; the chip input stays uninterrupted.
+  With it, 312 passes gave bit-identical Z, W, N_ACC and lock steps (PASS);
+  same bitstream without it, 29 distinct Z. Bitstream:
+  `arty_dsp_emul_loopsoak_sync.bit` (WNS +0.247 ns). Default stays free-running.
+
+```bash
+python3 fpga-emul/tools/run_loop_soak.py \
+  /srv/eda/shared/lora-mimo-captures/captures/lora_20260621_092907_SF7-BW250-Pre8.npy \
+  --source-rate 2000000 --capture-start 138500 --samples 8192 --gap 32770 --passes 300 --mod-sync
+```
+
+## Real-RF packets: Heltec V3 -> RTL-SDR V4 -> FPGA — first run 2026-12-08
+
+`tools/rf_to_fpga.py` drives the Heltec (`lora-capture/firmware/lora_tx_ctl`,
+silent at boot, serial `CFG`/`TX`/`STOP`), streams `rtl_sdr` continuously at
+2 MS/s tuned 400 kHz low (DC spike out of channel), decimates to 500 kS/s,
+energy-detects each burst (re-arms only after the burst ends), and replays
+each window once through `trouper_top` (soak firmware, looping off). One CSV
+row per real packet: lock, N_ACC, Zdiag, W, status. ~2.3 packets/s. Uses the
+`rtl_sdr` pipe rather than pyrtlsdr: two librtlsdr copies are installed and
+only the /usr/local RTL-SDR Blog fork supports the V4.
+
+Bench: 60 dB conducted attenuation, Heltec -9 dBm (about -69 dBm at the
+dongle). RTL-SDR gain matters as an NF knob: burst-to-floor 22.3 / 28.1 /
+32.8 / 34.3 / 37.1 dB at 20.7 / 29.7 / 40.2 / 44.5 / 49.6 dB gain, no ADC
+clipping even at 49.6 (raw ±86), so default gain is 49.6.
+
+First results (SF7, Pre8, 8-byte payload, all four branches identical):
+BW250 20/20 locks, BW125 20/20 (after fixing a tail re-trigger in the
+detector), BW250 + injector noise 100/160/220/255 -> 20/20, 20/20, 18/20, 1/16.
+Injector noise is in uncalibrated units on top of the real RF; the 255 run
+also lost 4 packets to the script timeout. Limits: 16,384-sample window
+(SF7/SF8 only until DDR replay), no real diversity (one receiver).
+
 ## Automatic MRC benchmark (WIP 2026-07-11)
 
 - [x] Enable MicroBlaze hardware MUL, DIV, and barrel shift; keep FPU/caches off.

@@ -469,6 +469,7 @@ apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
 
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_en]    [get_bd_pins fpga_dsp_wrap_0/inj_en]
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_valid] [get_bd_pins fpga_dsp_wrap_0/inj_valid]
+connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_sync]  [get_bd_pins fpga_dsp_wrap_0/inj_sync]
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_i0] [get_bd_pins fpga_dsp_wrap_0/inj_i0]
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_q0] [get_bd_pins fpga_dsp_wrap_0/inj_q0]
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_i1] [get_bd_pins fpga_dsp_wrap_0/inj_i1]
