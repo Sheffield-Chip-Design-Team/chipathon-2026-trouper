@@ -151,6 +151,7 @@ def main():
     ap.add_argument("--nf-blocks", type=int, default=64, help="noise-floor min window (blocks)")
     ap.add_argument("--int-db", type=float, default=None, help="overlapping interferer power rel. wanted (dB)")
     ap.add_argument("--int-sf", type=int, default=None, help="interferer SF (default = --sf)")
+    ap.add_argument("--fd", type=float, default=0.0, help="Doppler Hz (time-varying channel within packets)")
     ap.add_argument("--ema-gate", type=float, default=1.25, help="ema estimator: update only if all Z_kk < gate x est")
     a = ap.parse_args()
     M = (1 << a.sf) * (FS // (a.bw * 1000))
@@ -163,7 +164,7 @@ def main():
         rng = np.random.default_rng(a.seed * 1000 + i)        # same streams as the board sweep
         st = make_stream(a.sf, a.bw, a.packets, snr, a.channel, a.pre, a.pay, a.spacing, 16.0, rng,
                          P=(a.win + 1) * M, noise_db=[float(v) for v in a.noise_db.split(",")],
-                         int_db=a.int_db, int_sf=a.int_sf)
+                         int_db=a.int_db, int_sf=a.int_sf, fd=a.fd)
         phase = int(rng.integers(0, (a.win + 1) * M))
         from blind_snr_sweep import host_refs
         hr = host_refs(st, a.pay, a.bw)

@@ -47,8 +47,11 @@ OUT_LEAD = 768        # capture opens this many samples before the payload (+ la
 
 
 def make_stream(sf, bw, n_pkt, snr_db, channel, pre, pay, spacing, rms, rng, P=2, noise_db=(0, 0, 0, 0),
-                int_db=None, int_sf=None, int_seed=7):
+                int_db=None, int_sf=None, int_seed=7, fd=0.0):
     """noise_db: per-antenna noise power offsets (dB); snr_db is the SNR of a 0 dB antenna.
+    fd: Doppler (Hz); > 0 makes each packet's channel time-varying (Jakes sum of
+    sinusoids, 16 paths per antenna, own RNG, starting from the static draw's
+    statistics); genie MRC then tracks the true h(t).
     int_db: if set, every packet gets an overlapping interferer from another
     transmitter (own channel, power int_db relative to the wanted packet, SF
     int_sf or sf, random start overlapping the wanted packet). Interferer draws
@@ -74,7 +77,19 @@ def make_stream(sf, bw, n_pkt, snr_db, channel, pre, pay, spacing, rms, rng, P=2
         else:
             h[j] = (rng.normal(size=4) + 1j * rng.normal(size=4)) / np.sqrt(2)
         s[st:st + plen] = p
-        x[:, st:st + plen] += A * h[j][:, None] * p[None, :]
+        if fd > 0:
+            if j == 0:
+                drng = np.random.default_rng(4242 + n_pkt)
+                ht = []
+            t = np.arange(plen) / FS
+            L = 16
+            th = drng.uniform(0, 2 * np.pi, (4, L)); ph = drng.uniform(0, 2 * np.pi, (4, L))
+            hj = np.exp(1j * (2 * np.pi * fd * np.cos(th)[..., None] * t + ph[..., None])).sum(1) / np.sqrt(L)
+            ht.append(hj)
+            h[j] = hj[:, plen // 2]
+            x[:, st:st + plen] += A * hj * p[None, :]
+        else:
+            x[:, st:st + plen] += A * h[j][:, None] * p[None, :]
         info.append(dict(start=st, pay_start=st + int(round((pre + 4.25) * M)), sym=[int(v) for v in sym]))
     s2, h2, info2 = np.zeros(T, complex), np.zeros((n_pkt, 4), complex), []
     if int_db is not None:
@@ -100,6 +115,7 @@ def make_stream(sf, bw, n_pkt, snr_db, channel, pre, pay, spacing, rms, rng, P=2
     clip = float(np.mean(np.abs(np.concatenate([x.real.ravel(), x.imag.ravel()])) > 127))
     iq4 = np.ascontiguousarray(q.transpose(1, 0, 2))   # (T, 4, 2): antenna-interleaved
     return dict(iq4=iq4, s=A * s, h=h, info=info, T=T, M=M, N=N, A=A, clip=clip, nscale=nscale,
+                ht=ht if fd > 0 else None,
                 s2=s2, h2=h2, info2=info2, nvar=nvar, int_db=int_db)
 
 
@@ -204,7 +220,15 @@ def host_refs(st, n_sym, bw, which="wanted"):
         else:
             R = Rn
         for name, w in (("mrc", np.conj(h) / ns), ("mmse", np.conj(np.linalg.solve(R, h)))):
-            f = demod(x[idx] @ w, ref, 0, n_sym, M, N, bw)
+            if st.get("ht") is not None and which == "wanted":     # time-varying: track h(t)
+                hv = np.zeros((len(idx), 4), complex) + h
+                off = (idx - inf["start"]) % T
+                ok = off < st["ht"][j].shape[1]
+                hv[ok] = st["ht"][j][:, off[ok]].T
+                y = np.sum(x[idx] * np.conj(hv) / ns, 1)
+            else:
+                y = x[idx] @ w
+            f = demod(y, ref, 0, n_sym, M, N, bw)
             r[name][0] += len(f); r[name][1] += sum(f)
         f = demod(x[idx, 0], ref, 0, n_sym, M, N, bw)
         r["ant0"][0] += len(f); r["ant0"][1] += sum(f)

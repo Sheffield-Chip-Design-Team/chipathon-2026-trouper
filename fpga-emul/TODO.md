@@ -590,3 +590,7 @@ MOSI/MISO to the ChipKit SPI header, GPIO25 (pin 22) <- R11 IRQ, GND).
   Weaker same-SF packet <= one antenna (worse when >=6 dB down); a stronger different-SF
   neighbour (SF8 +6/+10 dB on SF7) makes blind worse than one antenna (0.38/0.63 vs
   0.33/0.41). Bench confirmation not yet run.
+- Doppler (host emul, host_doppler*.txt): window length in time is the limit. SF7 K=4
+  fine to ~10 Hz; SF9/BW125 loses ~half the gain at 4 Hz (best W=8,K=2), near one antenna
+  by 40 Hz. Shorter W does not help. Use K=4 SF7-8, K=2 SF9+. Inter-front-end LO offset
+  would look like Doppler -> the four SX1257 must share a reference (confirmed: shared on the test board).
