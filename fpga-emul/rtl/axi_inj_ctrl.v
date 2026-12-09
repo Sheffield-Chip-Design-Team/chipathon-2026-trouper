@@ -56,6 +56,48 @@
 //                         base sample, i.e. noise-only (all-zero if noise=0).
 //   0x5C  LOOP_COUNT  RO  passes completed (capture + gap) since start
 //   0x60  SAMPLE_COUNT RO samples paced out since start (capture + gap)
+//
+// DDR source (DDR_REPLAY builds: ddr_sample_reader + MIG; elsewhere the ddr_*
+// inputs are tied 0, DDR_STATUS.calib reads 0 and these registers are inert):
+//   0x64  DDR_BASE    R/W byte address of sample 0 (4-byte aligned)
+//   0x68  DDR_LENGTH  R/W capture samples per pass when DDR_SRC=1 (replaces
+//                         CAP_LENGTH; up to 2^32-1, gap/loop logic unchanged)
+//   0x6C  DDR_CTRL    R/W [0] DDR_SRC: replay capture samples come from DDR
+//                         [1] ARM: rising edge flushes the reader and starts
+//                             prefetching at sample 0; set it, wait for
+//                             DDR_STATUS.level, then REPLAY start. Cleared by
+//                             abort and at the end of a non-looped replay.
+//                         [2] STREAM: reader never fetches past DDR_LIMIT
+//                         [3] QUAD: four independent streams. Each paced
+//                             sample takes 4 consecutive DDR halfwords
+//                             (antenna 0..3, {I,Q} each) instead of one
+//                             shared base sample; DDR_LENGTH stays in sample
+//                             times and the default ring becomes 4*LENGTH
+//                             halfwords. CHn_COEFF/NOISE still apply per
+//                             branch (set unity/0 for host-made channels).
+//   0x70  DDR_STATUS  RO  [0] calib done [1] underrun (sticky, clear on read:
+//                         a capture sample was paced while the reader FIFO was
+//                         empty -> zero sent) [2] AXI read error (sticky
+//                         since ARM) [3] armed [15:8] reader FIFO words
+//   0x74  DDR_RING    R/W ring size in samples; reads wrap to sample 0 after
+//                         it. 0 = DDR_LENGTH (looped replay of one capture)
+//   0x78  DDR_LIMIT   R/W STREAM mode: samples written so far (monotonic since
+//                         ARM); advance in even steps
+//   0x7C  DDR_FETCHED RO  samples fetched by the reader since ARM
+//
+// Output capture (out_capture.v, BENCH_CLK builds): trouper_top's 1-bit remod
+// output, CIC-3 /64 to 500 kS/s, 16-bit {I,Q} into a 16k-word BRAM.
+//   0x80  OUT_CTRL    R/W [0] ARM: rising edge arms; the next replay start
+//                         or looped-pass restart triggers the capture
+//                         [1] AT: trigger instead on the paced sample whose
+//                             SAMPLE_COUNT equals OUT_AT (back-to-back
+//                             captures anywhere in a long looped replay)
+//   0x84  OUT_STATUS  RO  [0] busy [1] done [31:16] samples written
+//   0x88  OUT_DELAY   R/W 500 kS/s samples skipped after the trigger
+//   0x8C  OUT_LEN     R/W samples to capture (1..16384)
+//   0x90  OUT_ADDR    R/W read address
+//   0x94  OUT_DATA    RO  word at OUT_ADDR {I[31:16],Q[15:0]}; OUT_ADDR++
+//   0x98  OUT_AT      R/W SAMPLE_COUNT that triggers the capture when OUT_CTRL[1]
 // One pass is exactly CAP_LENGTH + GAP_LEN samples of INJ_PERIOD clocks each,
 // with no idle slot between passes, so pass k starts at sample k*L.
 //                         (32 MHz / 64 = 500 kHz, matching the decimator's
@@ -97,7 +139,28 @@ module axi_inj_ctrl #(
     output wire signed [7:0] inj_i0, inj_q0,
     output wire signed [7:0] inj_i1, inj_q1,
     output wire signed [7:0] inj_i2, inj_q2,
-    output wire signed [7:0] inj_i3, inj_q3
+    output wire signed [7:0] inj_i3, inj_q3,
+
+    // --- DDR sample reader (ddr_sample_reader.v); leave unconnected if absent
+    input  wire        ddr_calib,       // MIG init_calib_complete (async)
+    output wire        ddr_arm,
+    output wire [31:0] ddr_base,
+    output wire [31:0] ddr_ring,
+    output wire        ddr_stream,
+    output wire [31:0] ddr_limit,
+    input  wire [15:0] ddr_s_data,
+    input  wire        ddr_s_valid,
+    output wire        ddr_s_pop,
+    input  wire [7:0]  ddr_level,
+    input  wire [31:0] ddr_fetched,
+    input  wire        ddr_resp_err,
+
+    // --- trouper_top remod output (fpga_dsp_wrap remod_i/q), for out_capture
+    input  wire        remod_i,
+    input  wire        remod_q,
+
+    // --- Arty LD4..LD7 bench status (see led logic below)
+    output wire [3:0]  led
 );
 
     wire clk   = s_axi_aclk;
@@ -207,6 +270,20 @@ module axi_inj_ctrl #(
     localparam [7:0] ADDR_GAP_LEN    = 8'h58;
     localparam [7:0] ADDR_LOOP_COUNT = 8'h5C;
     localparam [7:0] ADDR_SAMPLE_CNT = 8'h60;
+    localparam [7:0] ADDR_DDR_BASE   = 8'h64;
+    localparam [7:0] ADDR_DDR_LENGTH = 8'h68;
+    localparam [7:0] ADDR_DDR_CTRL   = 8'h6C;
+    localparam [7:0] ADDR_DDR_STATUS = 8'h70;
+    localparam [7:0] ADDR_DDR_RING   = 8'h74;
+    localparam [7:0] ADDR_DDR_LIMIT  = 8'h78;
+    localparam [7:0] ADDR_DDR_FETCH  = 8'h7C;
+    localparam [7:0] ADDR_OUT_CTRL   = 8'h80;
+    localparam [7:0] ADDR_OUT_STATUS = 8'h84;
+    localparam [7:0] ADDR_OUT_DELAY  = 8'h88;
+    localparam [7:0] ADDR_OUT_LEN    = 8'h8C;
+    localparam [7:0] ADDR_OUT_ADDR   = 8'h90;
+    localparam [7:0] ADDR_OUT_DATA   = 8'h94;
+    localparam [7:0] ADDR_OUT_AT     = 8'h98;
 
     localparam CAPTURE_DEPTH = 1 << CAPTURE_ADDR_W;
 `ifdef SYNTHESIS
@@ -219,7 +296,25 @@ module axi_inj_ctrl #(
     reg [CAPTURE_ADDR_W:0] capture_length;
     reg replay_active, replay_done, replay_bad_start;
     reg replay_start_req, replay_abort_req;
-    reg [CAPTURE_ADDR_W:0] replay_index;
+    reg [31:0] replay_index;
+    reg        out_arm, out_at_en;
+    reg [31:0] out_at;
+    reg [31:0] out_delay;
+    reg [14:0] out_len;
+    reg [13:0] out_addr;
+    wire       out_busy, out_done;
+    wire [14:0] out_count;
+    wire [31:0] out_rd_data;
+    wire       replay_go;
+    reg [31:0] ddr_base_r, ddr_length_r, ddr_ring_r, ddr_limit_r;
+    reg        ddr_src, ddr_arm_r, ddr_stream_r, ddr_underrun, replay_end_pulse;
+    reg        ddr_quad;
+    reg        pass_restart_pulse;   // loop pass wrapped back to sample 0
+    (* ASYNC_REG = "TRUE" *) reg ddr_calib_s1, ddr_calib_s2;
+    always @(posedge s_axi_aclk) begin
+        ddr_calib_s1 <= ddr_calib;
+        ddr_calib_s2 <= ddr_calib_s1;
+    end
     reg        loop_en, loop_reseed, loop_mod_sync, inj_sync_r;
     reg [31:0] gap_len, gap_index, loop_count, sample_count;
     reg        in_gap;
@@ -295,6 +390,9 @@ module axi_inj_ctrl #(
             loop_reseed <= 1'b0;
             loop_mod_sync <= 1'b0;
             gap_len <= 32'd0;
+            ddr_base_r <= 32'd0; ddr_length_r <= 32'd0; ddr_ring_r <= 32'd0;
+            ddr_limit_r <= 32'd0; ddr_src <= 1'b0; ddr_arm_r <= 1'b0; ddr_stream_r <= 1'b0; ddr_quad <= 1'b0;
+            out_arm <= 1'b0; out_at_en <= 1'b0; out_at <= 32'd0; out_delay <= 32'd0; out_len <= 15'd16384; out_addr <= 14'd0;
             for (ci = 0; ci < 4; ci = ci + 1) begin
                 coeff_i[ci] <= 16'sh7fff;
                 coeff_q[ci] <= 16'sh0000;
@@ -303,6 +401,8 @@ module axi_inj_ctrl #(
         end else begin
             replay_start_req <= 1'b0;
             replay_abort_req <= 1'b0;
+            if (replay_abort_req || replay_end_pulse) ddr_arm_r <= 1'b0;
+            if (do_read && rd_addr == ADDR_OUT_DATA) out_addr <= out_addr + 14'd1;
             if (do_write) case (wr_addr)
                 ADDR_CTRL:       ctrl_inj_en    <= wr_data[0];
                 ADDR_INJ_LO:     inj_lo_stage   <= wr_data;
@@ -320,6 +420,17 @@ module axi_inj_ctrl #(
                 ADDR_LOOP_CTRL: begin loop_en <= wr_data[0]; loop_reseed <= wr_data[1];
                                       loop_mod_sync <= wr_data[2]; end
                 ADDR_GAP_LEN:   gap_len <= wr_data;
+                ADDR_DDR_BASE:   ddr_base_r <= {wr_data[31:2], 2'b00};
+                ADDR_DDR_LENGTH: ddr_length_r <= wr_data;
+                ADDR_DDR_CTRL: begin ddr_src <= wr_data[0]; ddr_arm_r <= wr_data[1];
+                                     ddr_stream_r <= wr_data[2]; ddr_quad <= wr_data[3]; end
+                ADDR_DDR_RING:   ddr_ring_r <= wr_data;
+                ADDR_DDR_LIMIT:  ddr_limit_r <= wr_data;
+                ADDR_OUT_CTRL:   begin out_arm <= wr_data[0]; out_at_en <= wr_data[1]; end
+                ADDR_OUT_AT:     out_at <= wr_data;
+                ADDR_OUT_DELAY:  out_delay <= wr_data;
+                ADDR_OUT_LEN:    out_len <= (wr_data > 32'd16384) ? 15'd16384 : wr_data[14:0];
+                ADDR_OUT_ADDR:   out_addr <= wr_data[13:0];
                 ADDR_COEFF0: begin coeff_i[0] <= wr_data[31:16]; coeff_q[0] <= wr_data[15:0]; end
                 ADDR_COEFF0+4: begin coeff_i[1] <= wr_data[31:16]; coeff_q[1] <= wr_data[15:0]; end
                 ADDR_COEFF0+8: begin coeff_i[2] <= wr_data[31:16]; coeff_q[2] <= wr_data[15:0]; end
@@ -394,14 +505,76 @@ module axi_inj_ctrl #(
     reg        inj_valid_r;
     reg signed [7:0] i0_r, q0_r, i1_r, q1_r, i2_r, q2_r, i3_r, q3_r;
     // In the gap the channel path sees a zero base sample (noise only).
-    wire signed [7:0] replay_i = in_gap ? 8'sd0 : capture_data_r[15:8];
-    wire signed [7:0] replay_q = in_gap ? 8'sd0 : capture_data_r[7:0];
+    wire [31:0] pass_len = ddr_src ? ddr_length_r
+                                   : {{(31-CAPTURE_ADDR_W){1'b0}}, capture_length};
+    wire [15:0] src_sample = !ddr_src ? capture_data_r
+                           : (ddr_s_valid ? ddr_s_data : 16'h0000);
+    wire signed [7:0] replay_i = in_gap ? 8'sd0 : src_sample[15:8];
+    wire signed [7:0] replay_q = in_gap ? 8'sd0 : src_sample[7:0];
+    // --- QUAD: gather 4 halfwords (antenna 0..3) per paced sample ----------
+    wire        ddr_q = ddr_src && ddr_quad;
+    reg  [15:0] quad_buf [0:3];
+    reg  [1:0]  quad_n;
+    reg         quad_have, quad_arm_d;
+    wire        quad_fill = ddr_q && ddr_arm_r && !quad_have && ddr_s_valid;
+    wire        quad_take = inj_pop && replay_active && !replay_start_req && !in_gap && ddr_q;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            quad_n <= 2'd0; quad_have <= 1'b0; quad_arm_d <= 1'b0;
+        end else begin
+            quad_arm_d <= ddr_arm_r;
+            if (!ddr_q || !ddr_arm_r || !quad_arm_d) begin    // flush with the reader
+                quad_n <= 2'd0; quad_have <= 1'b0;
+            end else begin
+                if (quad_fill) begin
+                    quad_buf[quad_n] <= ddr_s_data;
+                    quad_n <= quad_n + 2'd1;
+                    if (quad_n == 2'd3) quad_have <= 1'b1;
+                end
+                if (quad_take) quad_have <= 1'b0;
+            end
+        end
+    end
+    wire [15:0] qs0 = quad_have ? quad_buf[0] : 16'h0000;
+    wire [15:0] qs1 = quad_have ? quad_buf[1] : 16'h0000;
+    wire [15:0] qs2 = quad_have ? quad_buf[2] : 16'h0000;
+    wire [15:0] qs3 = quad_have ? quad_buf[3] : 16'h0000;
+    wire signed [7:0] r_i0 = ddr_q ? (in_gap ? 8'sd0 : qs0[15:8]) : replay_i;
+    wire signed [7:0] r_q0 = ddr_q ? (in_gap ? 8'sd0 : qs0[7:0])  : replay_q;
+    wire signed [7:0] r_i1 = ddr_q ? (in_gap ? 8'sd0 : qs1[15:8]) : replay_i;
+    wire signed [7:0] r_q1 = ddr_q ? (in_gap ? 8'sd0 : qs1[7:0])  : replay_q;
+    wire signed [7:0] r_i2 = ddr_q ? (in_gap ? 8'sd0 : qs2[15:8]) : replay_i;
+    wire signed [7:0] r_q2 = ddr_q ? (in_gap ? 8'sd0 : qs2[7:0])  : replay_q;
+    wire signed [7:0] r_i3 = ddr_q ? (in_gap ? 8'sd0 : qs3[15:8]) : replay_i;
+    wire signed [7:0] r_q3 = ddr_q ? (in_gap ? 8'sd0 : qs3[7:0])  : replay_q;
+    wire        quad_underrun = quad_take && !quad_have;
+    assign replay_go = replay_start_req && !ctrl_inj_en && pass_len != 0;
+    wire out_at_hit = inj_pop && replay_active && !replay_start_req && sample_count == out_at;
+    out_capture #(.AW(14)) u_out_cap (
+        .clk(clk), .rst_n(rst_n), .bit_i(remod_i), .bit_q(remod_q),
+        .trig(out_at_en ? out_at_hit : (replay_go | pass_restart_pulse)), .arm(out_arm), .delay(out_delay), .len(out_len),
+        .busy(out_busy), .done(out_done), .count(out_count),
+        .rd_addr(out_addr), .rd_data(out_rd_data));
+    assign ddr_s_pop = ddr_q ? quad_fill
+                             : (inj_pop && !replay_start_req && replay_active && ddr_src && !in_gap);
+    assign ddr_arm    = ddr_arm_r;
+    assign ddr_base   = ddr_base_r;
+    assign ddr_ring   = (ddr_ring_r != 0) ? ddr_ring_r : (ddr_quad ? ddr_length_r << 2 : ddr_length_r);
+    assign ddr_stream = ddr_stream_r;
+    assign ddr_limit  = ddr_limit_r;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)                              ddr_underrun <= 1'b0;
+        else if ((ddr_s_pop && !ddr_s_valid && !ddr_q) || quad_underrun) ddr_underrun <= 1'b1;
+        else if (do_read && rd_addr == ADDR_DDR_STATUS) ddr_underrun <= 1'b0;
+    end
     reg signed [31:0] mix_i, mix_q, noise_i, noise_q;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             inj_valid_r <= 1'b0;
             inj_sync_r <= 1'b0;
+            replay_end_pulse <= 1'b0;
+            pass_restart_pulse <= 1'b0;
             {i0_r,q0_r,i1_r,q1_r,i2_r,q2_r,i3_r,q3_r} <= 64'h0;
             replay_active <= 1'b0;
             replay_done <= 1'b0;
@@ -415,14 +588,16 @@ module axi_inj_ctrl #(
         end else begin
             inj_valid_r <= 1'b0;
             inj_sync_r <= 1'b0;
+            replay_end_pulse <= 1'b0;
+            pass_restart_pulse <= 1'b0;
             if (replay_abort_req) begin
                 replay_active <= 1'b0;
                 in_gap <= 1'b0;
             end
             if (replay_start_req) begin
                 replay_done <= 1'b0;
-                replay_bad_start <= ctrl_inj_en || (capture_length == 0);
-                if (!ctrl_inj_en && capture_length != 0) begin
+                replay_bad_start <= ctrl_inj_en || (pass_len == 0);
+                if (!ctrl_inj_en && pass_len != 0) begin
                     replay_active <= 1'b1;
                     replay_index <= 0;
                     in_gap <= 1'b0;
@@ -435,22 +610,22 @@ module axi_inj_ctrl #(
             end else if (inj_pop) begin
                 inj_valid_r <= 1'b1;
                 if (replay_active) begin
-                    mix_i = replay_i * coeff_i[0] - replay_q * coeff_q[0]; mix_q = replay_i * coeff_q[0] + replay_q * coeff_i[0];
+                    mix_i = r_i0 * coeff_i[0] - r_q0 * coeff_q[0]; mix_q = r_i0 * coeff_q[0] + r_q0 * coeff_i[0];
                     noise_i = approx_gauss(lfsr[0]) * $signed({1'b0,noise_scale[0]}); noise_q = approx_gauss({lfsr[0][7:0],lfsr[0][15:8]}) * $signed({1'b0,noise_scale[0]});
                     i0_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q0_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
-                    mix_i = replay_i * coeff_i[1] - replay_q * coeff_q[1]; mix_q = replay_i * coeff_q[1] + replay_q * coeff_i[1];
+                    mix_i = r_i1 * coeff_i[1] - r_q1 * coeff_q[1]; mix_q = r_i1 * coeff_q[1] + r_q1 * coeff_i[1];
                     noise_i = approx_gauss(lfsr[1]) * $signed({1'b0,noise_scale[1]}); noise_q = approx_gauss({lfsr[1][7:0],lfsr[1][15:8]}) * $signed({1'b0,noise_scale[1]});
                     i1_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q1_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
-                    mix_i = replay_i * coeff_i[2] - replay_q * coeff_q[2]; mix_q = replay_i * coeff_q[2] + replay_q * coeff_i[2];
+                    mix_i = r_i2 * coeff_i[2] - r_q2 * coeff_q[2]; mix_q = r_i2 * coeff_q[2] + r_q2 * coeff_i[2];
                     noise_i = approx_gauss(lfsr[2]) * $signed({1'b0,noise_scale[2]}); noise_q = approx_gauss({lfsr[2][7:0],lfsr[2][15:8]}) * $signed({1'b0,noise_scale[2]});
                     i2_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q2_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
-                    mix_i = replay_i * coeff_i[3] - replay_q * coeff_q[3]; mix_q = replay_i * coeff_q[3] + replay_q * coeff_i[3];
+                    mix_i = r_i3 * coeff_i[3] - r_q3 * coeff_q[3]; mix_q = r_i3 * coeff_q[3] + r_q3 * coeff_i[3];
                     noise_i = approx_gauss(lfsr[3]) * $signed({1'b0,noise_scale[3]}); noise_q = approx_gauss({lfsr[3][7:0],lfsr[3][15:8]}) * $signed({1'b0,noise_scale[3]});
                     i3_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q3_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
                     for (ci = 0; ci < 4; ci = ci + 1) lfsr[ci] <= lfsr_next(lfsr[ci]);
                     sample_count <= sample_count + 32'd1;
-                    if (!in_gap && replay_index + 1'b1 < capture_length)
-                        replay_index <= replay_index + 1'b1;
+                    if (!in_gap && replay_index + 32'd1 < pass_len)
+                        replay_index <= replay_index + 32'd1;
                     else if (!in_gap && gap_len != 0) begin
                         in_gap <= 1'b1;            // capture done, start gap
                         gap_index <= 32'd0;
@@ -463,12 +638,14 @@ module axi_inj_ctrl #(
                         replay_index <= 0;
                         if (loop_en && !replay_abort_req) begin
                             inj_sync_r <= loop_mod_sync;   // with this sample's inj_valid
+                            pass_restart_pulse <= 1'b1;
                             if (loop_reseed)       // overrides lfsr_next above
                                 for (ci = 0; ci < 4; ci = ci + 1)
                                     lfsr[ci] <= noise_seed ^ (16'h1d0f * (ci + 1));
                         end else begin
                             replay_active <= 1'b0;
                             replay_done <= 1'b1;
+                            replay_end_pulse <= 1'b1;
                         end
                     end
                 end else if (!inj_fifo_empty) begin
@@ -492,6 +669,31 @@ module axi_inj_ctrl #(
         else if (inj_pop && inj_fifo_empty)   underrun_sticky <= 1'b1;
         else if (do_read && rd_addr == ADDR_STATUS) underrun_sticky <= 1'b0;
     end
+
+    // --- Bench status LEDs (Arty LD4..LD7) --------------------------------
+    // led[0] LD4 heartbeat (~1 Hz at 32 MHz): bitstream + clock alive
+    // led[1] LD5 test running: replay/loop active (or host streaming inj_en)
+    // led[2] LD6 pass activity: ~33 ms flash at every replay / loop-pass start
+    // led[3] LD7 fault: injector FIFO or DDR underrun, AXI error, or a
+    //        rejected replay start; sticky until the next good replay start
+    reg [24:0] led_hb;
+    reg [19:0] led_pass;
+    reg        led_fault;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            led_hb <= 25'd0; led_pass <= 20'd0; led_fault <= 1'b0;
+        end else begin
+            led_hb <= led_hb + 25'd1;
+            if (replay_go || pass_restart_pulse) led_pass <= {20{1'b1}};
+            else if (led_pass != 0)              led_pass <= led_pass - 20'd1;
+            if (replay_go)                       led_fault <= 1'b0;
+            else if ((inj_pop && inj_fifo_empty && ctrl_inj_en) ||
+                     (ddr_s_pop && !ddr_s_valid && !ddr_q) || quad_underrun || ddr_resp_err ||
+                     (replay_start_req && !replay_go))
+                                                 led_fault <= 1'b1;
+        end
+    end
+    assign led = {led_fault, (led_pass != 0), (replay_active | ctrl_inj_en), led_hb[24]};
 
     assign inj_en    = ctrl_inj_en | replay_active;
     assign inj_valid = inj_valid_r;
@@ -521,6 +723,21 @@ module axi_inj_ctrl #(
                 ADDR_GAP_LEN:    s_axi_rdata <= gap_len;
                 ADDR_LOOP_COUNT: s_axi_rdata <= loop_count;
                 ADDR_SAMPLE_CNT: s_axi_rdata <= sample_count;
+                ADDR_DDR_BASE:   s_axi_rdata <= ddr_base_r;
+                ADDR_DDR_LENGTH: s_axi_rdata <= ddr_length_r;
+                ADDR_DDR_CTRL:   s_axi_rdata <= {28'd0, ddr_quad, ddr_stream_r, ddr_arm_r, ddr_src};
+                ADDR_DDR_STATUS: s_axi_rdata <= {16'd0, ddr_level, 4'd0, ddr_arm_r,
+                                                 ddr_resp_err, ddr_underrun, ddr_calib_s2};
+                ADDR_DDR_RING:   s_axi_rdata <= ddr_ring_r;
+                ADDR_DDR_LIMIT:  s_axi_rdata <= ddr_limit_r;
+                ADDR_DDR_FETCH:  s_axi_rdata <= ddr_fetched;
+                ADDR_OUT_CTRL:   s_axi_rdata <= {30'd0, out_at_en, out_arm};
+                ADDR_OUT_AT:     s_axi_rdata <= out_at;
+                ADDR_OUT_STATUS: s_axi_rdata <= {1'b0, out_count, 14'd0, out_done, out_busy};
+                ADDR_OUT_DELAY:  s_axi_rdata <= out_delay;
+                ADDR_OUT_LEN:    s_axi_rdata <= {17'd0, out_len};
+                ADDR_OUT_ADDR:   s_axi_rdata <= {18'd0, out_addr};
+                ADDR_OUT_DATA:   s_axi_rdata <= out_rd_data;
                 ADDR_COEFF0: s_axi_rdata <= {coeff_i[0],coeff_q[0]};
                 ADDR_COEFF0+4: s_axi_rdata <= {coeff_i[1],coeff_q[1]};
                 ADDR_COEFF0+8: s_axi_rdata <= {coeff_i[2],coeff_q[2]};

@@ -135,6 +135,8 @@ module reg_bank (
     // Training accumulator
     output reg         noise_trig,     // 0x1F[0]: W1P — firmware-triggered noise measurement
     output reg [3:0]   tacc_window_syms, // 0x27[3:0]: accumulation endpoint in symbols from timing_ref
+    output reg         blind_en,         // 0x27[4]: BLIND_EN  continuous blind block combining
+    output reg         tacc_filt,        // 0x27[5]: TACC_FILT covariance-path accumulate-and-dump
     // Same-packet replay margin: samples to wait after training_done before the
     // PSRAM delay-line replay starts (bounds host response only; SF-independent)
     output reg [15:0]  replay_delay_samples, // 0x77 LO / 0x78 HI
@@ -258,6 +260,8 @@ module reg_bank (
             bringup_ampl     <= 8'h00;
             noise_trig       <= 1'b0;
             tacc_window_syms <= 4'd8;
+            blind_en         <= 1'b0;
+            tacc_filt        <= 1'b0;
             replay_delay_samples <= 16'd1500; // ≈3 ms: measured Grouper rv32emc
             replay_backdate_syms <= 2'd1;     // covers the high-SNR late offset (<= ~1.9 sym)
                                               // 8-it compute (~1140) + readout/IRQ
@@ -374,8 +378,11 @@ module reg_bank (
                     // --- Packet / weight / training control ---
                     8'h1E: w_commit_pulse   <= wdata[0];
                     8'h1F: noise_trig       <= wdata[0]; // bit[1] W1C handled above
-                    8'h27: if (cfg_wr_ok)
+                    8'h27: if (cfg_wr_ok) begin
                                tacc_window_syms <= (wdata[3:0] < 4'd8) ? 4'd8 : wdata[3:0];
+                               blind_en         <= wdata[4];
+                               tacc_filt        <= wdata[5];
+                           end
                     // --- W shadow bank 0x30–0x3F: indexed write below (outside
                     //     the case) so the W_valid lock is one shared enable term ---
                     // --- PSRAM / debug window ---
@@ -400,7 +407,7 @@ module reg_bank (
                     8'h7B: if (!packet_active) replay_backdate_syms <= wdata[1:0]; // blocked during active packet
                     default: ;
                 endcase
-                if (addr[7:4] == 4'h3 && !w_valid_rb)
+                if (addr[7:4] == 4'h3 && (!w_valid_rb || blind_en))
                     w_shadow_r[addr[3:0]] <= wdata;
             end
         end
@@ -463,7 +470,7 @@ module reg_bank (
             8'h24: rdata_next = sc_stat[15:8];
             8'h25: rdata_next = sc_stat[7:0];
             8'h26: rdata_next = {4'h0, sc_lock_dbg, sc_hit_count_dbg, sc_hit_dbg};
-            8'h27: rdata_next = {4'h0, tacc_window_syms};
+            8'h27: rdata_next = {2'h0, tacc_filt, blind_en, tacc_window_syms};
             8'h28: rdata_next = sc_first_hit_dbg[31:24];
             8'h29: rdata_next = sc_first_hit_dbg[23:16];
             8'h2A: rdata_next = sc_first_hit_dbg[15:8];

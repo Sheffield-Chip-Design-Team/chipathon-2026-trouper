@@ -5,11 +5,13 @@ set -uo pipefail
 # when bringup_src was added (2026-09-03) -- an unlisted proof is an unrun
 # proof, which is the same dark-coverage shape the VACUITY guard below catches
 # one level down.
-PROOFS="psram_buf_ctrl packet_ctrl_fsm spi_slave bringup_src"
+PROOFS="psram_buf_ctrl psram_buf_ctrl_blind packet_ctrl_fsm spi_slave bringup_src"
 
 # --project lora-mimo mounts the project itself at /foss/designs; without it the
 # project sits at /foss/designs/lora-mimo. Accept either.
-if [ -d /foss/designs/formal ]; then SRC_ROOT=/foss/designs
+# SRC_ROOT may be preset to prove a staged tree (e.g. a feature branch copy).
+if [ -n "${SRC_ROOT:-}" ]; then :
+elif [ -d /foss/designs/formal ]; then SRC_ROOT=/foss/designs
 else SRC_ROOT=/foss/designs/lora-mimo; fi
 
 # /foss/designs is READ-ONLY (NFS manage_gids change, 2026-07-27/28) and sby

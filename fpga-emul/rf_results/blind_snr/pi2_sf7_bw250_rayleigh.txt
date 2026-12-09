@@ -1,0 +1,17 @@
+SNR -16.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.386 PER 0.80 lag 255 (agree 0.925)  | host ant0 0.758 genie MRC 0.161  | blind err straddling W switch 31/71 vs other 216/569
+SNR -14.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.166 PER 0.53 lag 255 (agree 0.975)  | host ant0 0.569 genie MRC 0.042  | blind err straddling W switch 10/71 vs other 96/569
+SNR -12.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.062 PER 0.23 lag 255 (agree 0.975)  | host ant0 0.423 genie MRC 0.022  | blind err straddling W switch 5/72 vs other 35/568
+SNR -10.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.027 PER 0.07 lag 255 (agree 1.0)  | host ant0 0.253 genie MRC 0.008  | blind err straddling W switch 2/70 vs other 15/570
+SNR -8.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.270 genie MRC 0.000  | blind err straddling W switch 0/71 vs other 0/569
+SNR -6.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.141 genie MRC 0.000  | blind err straddling W switch 0/73 vs other 0/567
+SNR -4.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.148 genie MRC 0.000  | blind err straddling W switch 0/73 vs other 0/567
+SNR -2.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.106 genie MRC 0.000  | blind err straddling W switch 0/68 vs other 0/572
+-> rf_results/blind_snr/pi2_sf7_bw250_rayleigh.json

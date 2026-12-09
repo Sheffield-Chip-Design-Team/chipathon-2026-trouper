@@ -36,6 +36,7 @@ import argparse, json, socket, struct, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ddr_io  # noqa: E402
 from run_replay_sweep import (MAGIC, CMD_SET_DEBUG, MAX_SAMPLES, FS_REPLAY,  # noqa: E402
                               send, load_capture, upload, configure, drain)
 
@@ -181,9 +182,12 @@ def main():
     p.add_argument("--bw", type=int, choices=(125, 250), default=250,
                    help="only sets M for the checker; the firmware runs its defaults (SF7/BW250)")
     p.add_argument("--out", type=Path, default=Path("loop_soak.json"))
+    p.add_argument("--ddr", action="store_true",
+                   help="DDR_REPLAY bitstream: store the capture in DDR3, lifting the "
+                        f"{MAX_SAMPLES}-sample BRAM limit on --samples")
     a = p.parse_args()
-    if not 1 <= a.samples <= MAX_SAMPLES:
-        p.error("--samples must fit replay BRAM")
+    if not 1 <= a.samples <= (ddr_io.DDR_SIZE // 2 if a.ddr else MAX_SAMPLES):
+        p.error("--samples must fit replay BRAM (or use --ddr)")
     if a.gap < 0 or a.passes < 4:
         p.error("--gap must be >= 0 and --passes >= 4")
     iq, start = load_capture(a.capture, a.samples, a.source_rate, a.capture_start)
@@ -194,8 +198,20 @@ def main():
     send(s, a.host, CMD_LOOP_STOP); time.sleep(0.01)
     if a.debug0 is not None:
         send(s, a.host, CMD_SET_DEBUG, bytes((a.debug0, a.debug1 or 0))); time.sleep(0.005)
-    upload(s, a.host, iq)
-    configure(s, a.host, len(iq), a.seed, 0.0, 0.0, a.noise)
+    if a.ddr:
+        drain(s)
+        ddr_io.upload(s, a.host, iq)
+        print(f"ddr verify: {ddr_io.verify(s, a.host, iq)} windows OK")
+        configure(s, a.host, 1, a.seed, 0.0, 0.0, a.noise)   # coeffs/noise; CAP_LENGTH unused
+        time.sleep(0.005)
+        ddr_io.config(s, a.host, len(iq))
+    else:
+        try:   # a DDR build left in DDR_SRC would ignore the BRAM upload
+            ddr_io.config(s, a.host, 0, src=False)
+        except (TimeoutError, RuntimeError):
+            pass   # pre-DDR firmware: no ack, nothing to reset
+        upload(s, a.host, iq)
+        configure(s, a.host, len(iq), a.seed, 0.0, 0.0, a.noise)
     time.sleep(0.005)
     send(s, a.host, CMD_LOOP_CONFIG, struct.pack(">IB", a.gap, 0x3 | (0x4 if a.mod_sync else 0)))   # LOOP_EN|RESEED[|MOD_SYNC]
     time.sleep(0.005)
@@ -216,6 +232,11 @@ def main():
         if r:
             recs.append(r)
     send(s, a.host, CMD_LOOP_STOP)
+    if a.ddr:
+        st, fetched = ddr_io.status(s, a.host)
+        print(f"DDR_STATUS 0x{st:08x} (underrun={st >> 1 & 1}, axi_err={st >> 2 & 1}), fetched {fetched}")
+        if st & 0x6:
+            print("WARNING: DDR reader underrun / AXI error -- stimulus was not clean")
 
     M = 1 << (a.sf + (1 if a.bw == 250 else 2))
     rows, fails, notes = check(recs, L, M)

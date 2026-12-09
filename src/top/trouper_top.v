@@ -554,6 +554,8 @@ module trouper_top #(
     wire [1:0]  rb_sc_hits_req;
     wire [7:0]  rb_pkt_timeout_syms;
     wire [3:0]  rb_tacc_window_syms;
+    wire        rb_blind_en;      // 0x27[4] continuous blind block combining
+    wire        rb_tacc_filt;     // 0x27[5] covariance-path prefilter
     wire [15:0] rb_replay_delay_samples;
     wire [1:0]  rb_replay_backdate_syms; // 0x7B REPLAY_BACKDATE_SYMS (Open Risk #81)
     wire        rb_w_commit_pulse;
@@ -674,7 +676,9 @@ module trouper_top #(
         // writable" and "detector able to lock" mutually exclusive -- the
         // interlock the scoped-MCP settling exceptions rely on (Open Risks
         // #43, planning/mcp-config-settle-gate-design.md).
-        .sc_clr         (packet_done_pulse | rb_rx_hold),
+        // BLIND_EN holds it cleared too: blind mode has no packet context,
+        // and sc_clr also overrides SC_FORCE_LOCK / ARRAY_ACQ peer locks.
+        .sc_clr         (packet_done_pulse | rb_rx_hold | rb_blind_en),
         .sc_lock_force  (rb_sc_force_lock),
         .sc_lock_sync   (array_peer_lock_pulse),
         .sc_lock        (sc_lock),
@@ -764,6 +768,8 @@ module trouper_top #(
         .sf           (rb_sf_cfg),
         .sample_shift (rb_sample_shift),
         .tacc_window_syms (rb_tacc_window_syms),
+        .blk_mode     (rb_blind_en),
+        .filt_en      (rb_tacc_filt),
         .noise_trig   (noise_trig_accept),
         .Zpair_i0 (Zpair_i[0]), .Zpair_q0 (Zpair_q[0]),
         .Zpair_i1 (Zpair_i[1]), .Zpair_q1 (Zpair_q[1]),
@@ -1008,6 +1014,7 @@ module trouper_top #(
         .init_start   (rb_psram_ctrl[0] & ~rb_psram_ctrl[3]),
         .qspi_owner   (rb_psram_ctrl[3]),
         .packet_active(packet_active_ps),
+        .blind_en     (rb_blind_en),
         .sf           (rb_sf_cfg),
         .sample_shift (rb_sample_shift),
         .sc_ant_sel   (rb_sc_ant_sel),
@@ -1146,8 +1153,10 @@ module trouper_top #(
         .W_re1 (rb_w_shadow[95:88]),  .W_im1 (rb_w_shadow[79:72]),
         .W_re2 (rb_w_shadow[63:56]),  .W_im2 (rb_w_shadow[47:40]),
         .W_re3 (rb_w_shadow[31:24]),  .W_im3 (rb_w_shadow[15:8]),
-        .W_valid   (W_valid),
-        .mode      (active_mode[0]),    // 0=MRC, 1=bypass
+        // Blind mode: always MRC on the continuous replay stream; the host
+        // rewrites the W shadow once per block (write-lock lifted in reg_bank).
+        .W_valid   (W_valid || rb_blind_en),
+        .mode      (active_mode[0] && !rb_blind_en),    // 0=MRC, 1=bypass
         .bypass_ant(bypass_ant),
         .post_gain_shift(rb_comb_post_gain_shift),
         .y_i    (comb_y_i),
@@ -1433,6 +1442,8 @@ module trouper_top #(
         .rx_hold         (rb_rx_hold),
         .noise_trig      (rb_noise_trig),
         .tacc_window_syms (rb_tacc_window_syms),
+        .blind_en        (rb_blind_en),
+        .tacc_filt       (rb_tacc_filt),
         .replay_delay_samples (rb_replay_delay_samples),
         .replay_backdate_syms (rb_replay_backdate_syms)
     );

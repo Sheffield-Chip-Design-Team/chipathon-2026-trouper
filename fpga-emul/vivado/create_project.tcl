@@ -49,6 +49,8 @@ set emul_srcs [list \
     "$rtl_dir/sync_fifo.v"        \
     "$rtl_dir/psram_model.v"      \
     "$rtl_dir/axi_inj_ctrl.v"     \
+    "$rtl_dir/ddr_sample_reader.v" \
+    "$rtl_dir/out_capture.v"      \
     "$rtl_dir/axi_clk_sync_mon.v" \
     "$rtl_dir/fpga_dsp_wrap.v"    \
 ]
@@ -83,6 +85,15 @@ if {[info exists ::env(PSRAM_BUF_CTRL_SRC)] && $::env(PSRAM_BUF_CTRL_SRC) ne ""}
     set asic_srcs [lreplace $asic_srcs 4 4 $pbc_src]
 }
 
+# DDR_REPLAY env flag: add the Arty's DDR3 (MIG) as a sample store for the
+# injector -- long captures and live streaming beyond the 16k-sample BRAM.
+# Unset = no MIG, the injector's ddr_* ports stay unconnected (tied 0).
+set ddr_replay 0
+if {[info exists ::env(DDR_REPLAY)] && $::env(DDR_REPLAY) ne "" && $::env(DDR_REPLAY) ne "0"} {
+    set ddr_replay 1
+    puts "## DDR_REPLAY set: MIG DDR3 + ddr_sample_reader feeding axi_inj_ctrl"
+}
+
 add_files -norecurse $emul_srcs
 add_files -norecurse $asic_srcs
 set_property file_type {Verilog} [get_files *.v]
@@ -97,6 +108,9 @@ if {[info exists ::env(PSRAM_PIN_XDC)] && $::env(PSRAM_PIN_XDC) ne ""} {
     set pin_xdc [file normalize $::env(PSRAM_PIN_XDC)]
     puts "## PSRAM_PIN_XDC override: $pin_xdc"
     add_files -fileset constrs_1 -norecurse $pin_xdc
+}
+if {[info exists ::env(DDR_REPLAY)] && $::env(DDR_REPLAY) ne "" && $::env(DDR_REPLAY) ne "0"} {
+    add_files -fileset constrs_1 -norecurse "[file dirname [info script]]/ddr_replay.xdc"
 }
 # RISK72_OVERSAMPLE (see the clk_wiz and ILA sections): 200 MHz pad-sampling ILA.
 set risk72_oversample 0
@@ -421,6 +435,17 @@ if {[info exists ::env(PSRAM_QPI_CLK_DIV)] && $::env(PSRAM_QPI_CLK_DIV) ne ""} {
     puts "## PSRAM_QPI_CLK_DIV set: external QPI pin rate <- dsp_clk / ${psram_qpi_clk_div}"
 }
 set_property CONFIG.PSRAM_QPI_CLK_DIV $psram_qpi_clk_div [get_bd_cells fpga_dsp_wrap_0]
+# PSRAM_DATA_XOR env override (bench only, Open Risks #72/#73, 2026-11-21): XOR mask on QPI
+# data nibbles in fpga_dsp_wrap (both directions), e.g. 5 = 0101. Unset/0 = no shim.
+if {[info exists ::env(PSRAM_DATA_XOR)] && $::env(PSRAM_DATA_XOR) ne "" && $::env(PSRAM_DATA_XOR) ne "0"} {
+    puts "## PSRAM_DATA_XOR set: bench data-nibble shim mask = $::env(PSRAM_DATA_XOR)"
+    set_property CONFIG.PSRAM_DATA_XOR $::env(PSRAM_DATA_XOR) [get_bd_cells fpga_dsp_wrap_0]
+}
+# RISK72_TRIG_CE_LONG env (bench only, 2026-11-21): ILA triggers on CE# low >= 64 cycles instead of a debug read.
+if {[info exists ::env(RISK72_TRIG_CE_LONG)] && $::env(RISK72_TRIG_CE_LONG) ne "" && $::env(RISK72_TRIG_CE_LONG) ne "0"} {
+    puts "## RISK72_TRIG_CE_LONG set: ILA trigger = CE# low >= 64 dsp_clk cycles"
+    set_property CONFIG.RISK72_TRIG_CE_LONG 1 [get_bd_cells fpga_dsp_wrap_0]
+}
 connect_bd_net $dsp_clk [get_bd_pins fpga_dsp_wrap_0/clk]
 connect_bd_net [get_bd_pins rst_32m/peripheral_aresetn] \
                [get_bd_pins fpga_dsp_wrap_0/rst_n]
@@ -478,6 +503,82 @@ connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_i2] [get_bd_pins fpga_dsp_wrap_0/
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_q2] [get_bd_pins fpga_dsp_wrap_0/inj_q2]
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_i3] [get_bd_pins fpga_dsp_wrap_0/inj_i3]
 connect_bd_net [get_bd_pins axi_inj_ctrl_0/inj_q3] [get_bd_pins fpga_dsp_wrap_0/inj_q3]
+# Output capture (out_capture inside axi_inj_ctrl): trouper_top's remod bits.
+# Synchronous only in BENCH_CLK builds (dsp_clk == ctrl_clk); see out_capture.v.
+connect_bd_net [get_bd_pins fpga_dsp_wrap_0/remod_i] [get_bd_pins axi_inj_ctrl_0/remod_i]
+connect_bd_net [get_bd_pins fpga_dsp_wrap_0/remod_q] [get_bd_pins axi_inj_ctrl_0/remod_q]
+# Bench status LEDs LD4..LD7 (heartbeat / test running / pass flash / fault),
+# see axi_inj_ctrl.v and arty_dsp_emul.xdc.
+create_bd_port -dir O -from 3 -to 0 led
+connect_bd_net [get_bd_pins axi_inj_ctrl_0/led] [get_bd_ports led]
+
+# --- DDR_REPLAY: DDR3 sample store for the injector ------------------------
+# MIG configuration is Digilent's Arty A7-100 board file (copied from
+# realtime-fpga/eth-ddr, proven on this board): 166.666 MHz sys_clk and 200 MHz
+# ref clk, both "No Buffer"; UI clock ~83 MHz; AXI 128-bit / 28-bit address.
+# clk_wiz_0's VCO (800 MHz) cannot make 166.666, so a second MMCM is cascaded
+# off the 100 MHz clk_out1 (BUFG) rather than sharing the E3 pad.
+# The MicroBlaze writes captures into DDR at 0x80000000 (same map as eth-ddr);
+# ddr_sample_reader (AXI4 read master on ctrl_clk, beside axi_inj_ctrl) reads
+# them back and hands samples to the injector as plain wires.
+if {$ddr_replay} {
+    set cw1 [create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 clk_wiz_1]
+    set_property -dict [list \
+        CONFIG.PRIM_SOURCE               {No_buffer} \
+        CONFIG.PRIM_IN_FREQ              {100.000} \
+        CONFIG.NUM_OUT_CLKS              {2} \
+        CONFIG.CLKOUT1_REQUESTED_OUT_FREQ {166.666} \
+        CONFIG.CLKOUT2_USED              {true} \
+        CONFIG.CLKOUT2_REQUESTED_OUT_FREQ {200.000} \
+        CONFIG.RESET_TYPE                {ACTIVE_LOW} \
+        CONFIG.RESET_PORT                {resetn} \
+    ] $cw1
+    connect_bd_net [get_bd_pins clk_wiz_0/clk_out1]  [get_bd_pins clk_wiz_1/clk_in1]
+    connect_bd_net [get_bd_pins xlconstant_1/dout]   [get_bd_pins clk_wiz_1/resetn]
+
+    create_bd_cell -type ip -vlnv xilinx.com:ip:mig_7series:4.2 mig_0
+    set_property CONFIG.XML_INPUT_FILE \
+        [file normalize "[file dirname [info script]]/mig_arty_a7_100.prj"] [get_bd_cells mig_0]
+    make_bd_intf_pins_external [get_bd_intf_pins mig_0/DDR3]
+    connect_bd_net [get_bd_pins clk_wiz_1/clk_out1] [get_bd_pins mig_0/sys_clk_i]
+    connect_bd_net [get_bd_pins clk_wiz_1/clk_out2] [get_bd_pins mig_0/clk_ref_i]
+    connect_bd_net [get_bd_pins clk_wiz_1/locked]   [get_bd_pins mig_0/sys_rst]
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config { Clk_master "/clk_wiz_0/clk_out1 (100 MHz)" Clk_slave "Auto" \
+                  Clk_xbar "Auto" Master "/microblaze_0 (Periph)" \
+                  intc_ip "Auto" master_apm "0" } \
+        [get_bd_intf_pins mig_0/S_AXI]
+
+    create_bd_cell -type module -reference ddr_sample_reader ddr_sample_reader_0
+    connect_bd_net $ctrl_clk [get_bd_pins ddr_sample_reader_0/aclk]
+    connect_bd_net [get_bd_pins rst_ctrl32m/peripheral_aresetn] \
+                   [get_bd_pins ddr_sample_reader_0/aresetn]
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config { Clk_master "/clk_wiz_0/clk_out2 (32 MHz)" Clk_slave "Auto" \
+                  Clk_xbar "Auto" Master "/ddr_sample_reader_0/m_axi" \
+                  Slave "/mig_0/S_AXI" intc_ip "Auto" master_apm "0" } \
+        [get_bd_intf_pins ddr_sample_reader_0/m_axi]
+
+    foreach {a b} {ddr_arm arm  ddr_base cfg_base  ddr_ring cfg_ring \
+                   ddr_stream cfg_stream  ddr_limit cfg_limit  ddr_s_pop s_pop} {
+        connect_bd_net [get_bd_pins axi_inj_ctrl_0/$a] [get_bd_pins ddr_sample_reader_0/$b]
+    }
+    foreach {a b} {s_data ddr_s_data  s_valid ddr_s_valid  level ddr_level \
+                   fetched ddr_fetched  resp_err ddr_resp_err} {
+        connect_bd_net [get_bd_pins ddr_sample_reader_0/$a] [get_bd_pins axi_inj_ctrl_0/$b]
+    }
+    connect_bd_net [get_bd_pins mig_0/init_calib_complete] [get_bd_pins axi_inj_ctrl_0/ddr_calib]
+
+    # Both masters see DDR at 0x80000000 (256 MB).
+    assign_bd_address
+    foreach seg [get_bd_addr_segs -quiet -of_objects \
+                 [get_bd_addr_spaces {microblaze_0/Data ddr_sample_reader_0/m_axi}]] {
+        if {[string match -nocase "*mig*" [get_property NAME $seg]]} {
+            set_property offset 0x80000000 $seg
+            set_property range  256M       $seg
+        }
+    }
+}
 
 # --- Digital-debug trace ----------------------------------------------------
 # The receive-only PCB has no routed DBG0 test point, while DBG1 shares IRQ.

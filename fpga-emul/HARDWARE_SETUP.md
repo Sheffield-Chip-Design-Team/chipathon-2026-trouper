@@ -158,6 +158,15 @@ bug). Watch `rx_crc_errors` / `rx_align_errors` in `ethtool -S <nic>`.
 `axi_dsp_ctrl` register map and modes are documented in `rtl/axi_dsp_ctrl.v`.
 SX1257 I/Q inputs arrive on PMOD pins synchronous to the 32 MHz `dsp_clk`.
 
+**Status LEDs** (from `axi_inj_ctrl`, every image built after 2026-12-08):
+
+| LED | Meaning |
+|-----|---------|
+| LD4 | Heartbeat, ~1 Hz: bitstream loaded, control clock running |
+| LD5 | Test running: replay / loop pass active (or host injection) |
+| LD6 | Flash (~33 ms) at each replay or loop-pass start; flickers in a loop soak |
+| LD7 | Fault (sticky until the next good start): injector or DDR underrun, DDR AXI error, rejected replay start |
+
 > Base addresses are assigned by `assign_bd_address`. After any BD change,
 > regenerate the XSA (`vivado/gen_xsa.tcl`) and rebuild the BSP so firmware picks
 > up current addresses (`make eth_fw`). Read live values from the generated
@@ -193,6 +202,38 @@ Notes:
   (`sudo apt-get install -y xvfb` once).
 - JTAG scripts: `vivado/run_test_fw.tcl`, `vivado/run_eth_fw.tcl`. A
   firmware-independent UART TX poke is in `vivado/uart_poke.tcl`.
+
+### 5.1 PSRAM bench build options (env vars to `create_project.tcl`)
+
+All of these are bench-only, and unset means the default build is unchanged.
+Detail and results are in
+`planning/psram-external-hardware-bringup-2026-09-13.md` Part 8.
+
+| Env var | Effect |
+|---|---|
+| `BENCH_CLK=1` | DSP domain on the MMCM 32 MHz (no AFE board); implies the internal BRAM PSRAM model unless `FORCE_EXT_PSRAM=1` |
+| `FORCE_EXT_PSRAM=1` | Real APS6404L pads with `BENCH_CLK` |
+| `PSRAM_PIN_XDC=<file>` | Extra XDC read after `arty_dsp_emul.xdc` (overrides PSRAM pins/drive); breadboard JB/JC pinout: `tools/risk72_bench/breadboard_psram_pins_jball.xdc` |
+| `RISK72_OVERSAMPLE=1` | Adds MMCM CLKOUT4 = 200 MHz; the ILA samples the QPI pads (`risk72_trace`) every 5 ns, triggered on a debug read; capture with `vivado/risk72_oversample_capture.tcl`, decode with `tools/risk72_bench/ila_decode.py` (`ILA_LTX` env selects the probe file) |
+| `PSRAM_DATA_XOR=5` | XOR shim on QPI **data** nibbles only, both directions (stored image = data ^ mask); removes 4-line simultaneous rises from real IQ traffic |
+| `RISK72_TRIG_CE_LONG=1` | ILA trigger = CE# low ≥ 64 dsp_clk cycles (2 µs) instead of a debug read; arm with `vivado/risk72_celong_capture.tcl` |
+| `ASIC_SRC_DIR=<dir>` | Build the ASIC RTL from another `src/` tree, e.g. a `git archive <commit> src` extract for A/B tests |
+| `DDR_REPLAY=1` | Adds the DDR3 MIG + `rtl/ddr_sample_reader.v`: the injector can replay captures of any length from DDR (see §7.4) |
+
+Typical full-bench image: `BENCH_CLK=1 FORCE_EXT_PSRAM=1 RISK72_OVERSAMPLE=1
+PSRAM_DATA_XOR=5 PSRAM_PIN_XDC=tools/risk72_bench/breadboard_psram_pins_jball.xdc`.
+Copy `vivado_proj/arty_dsp_emul.runs/impl_1/system_wrapper.{bit,ltx}` to a named
+`arty_dsp_emul_<variant>.{bit,ltx}` straight after each build: the next build
+overwrites the project.
+
+Bench gotchas (2026-11):
+- The debug-port scripts in `tools/risk72_bench/` write `0x70 = 0` (capture
+  ring off). The replay test (`tools/run_replay_sweep.py`) needs
+  `PSRAM_EN = 1`, so reboot the firmware first.
+- Any USB re-enumeration (the board resets when the breadboard is handled)
+  boots the flash demo: reprogram, then check the reference line.
+- A PSRAM stuck returning a constant pattern (`84 48 44…`/`C4 44 44…`) is
+  recovered only by a board power cycle, not by a reprogram.
 
 ---
 
@@ -286,6 +327,89 @@ Notes:
 > After any BD change, regenerate the XSA (`vivado/gen_xsa.tcl`) and rebuild the
 > BSP so firmware picks up current addresses — read live values from the generated
 > `xparameters.h` (the `#define`s in `sw/main.c` are only fallbacks).
+
+---
+
+## 7. Bench test tools (BENCH_CLK image, no AFE board)
+
+All from `fpga-emul/`, host NIC on 192.168.10.x, firmware `sw/main.c`
+(`make eth_fw`). Results and history are in `TODO.md`.
+
+### 7.1 Loop soak (Mode A)
+
+Replays one capture over and over with a gap and checks that every pass gives
+the same SC lock step, N_ACC, Z and W:
+
+```bash
+python3 tools/run_loop_soak.py <capture.npy> --gap 32770 --passes 300 --mod-sync
+```
+
+`--mod-sync` resets the injection ΣΔ modulators once per pass (stimulus only).
+Without it, Z jitters by a few LSB. To exercise packet-end bugs like #74, hold
+replay off with `REPLAY_DELAY = 0xFFFF`.
+
+### 7.2 Real RF: Heltec V3 -> RTL-SDR V4 -> FPGA
+
+Flash `lora-capture/firmware/lora_tx_ctl` to the Heltec (silent until
+commanded). Cable it through the attenuators to the RTL-SDR. Each detected
+packet is replayed once through `trouper_top`:
+
+```bash
+python3 tools/rf_to_fpga.py --packets 50 --sf 7 --bw 250                  # clean
+python3 tools/rf_to_fpga.py --packets 56 --snr=-14:-2:2                   # calibrated AWGN
+python3 tools/rf_to_fpga.py --packets 30 --save-iq rf_results/clean_sf7_bw250
+```
+
+- Keep the RTL-SDR gain at 49.6. Lower gain raises the noise figure, and below
+  about 25 the noise is 8-bit quantization rather than thermal.
+- With 80 dB of attenuation and the Heltec at -9 dBm, packets arrive at about
+  21 dB in-band SNR.
+- Go below that with `--snr`: white Gaussian noise added on the host, calibrated
+  in the LoRa channel bandwidth.
+- Don't use the injector's own noise register for this. It isn't AWGN: I equals
+  Q and the samples are correlated.
+
+### 7.3 SC threshold sweep
+
+Runs on saved packets: lock rate vs SNR per `SC_THR`, plus noise-only false
+locks:
+
+```bash
+python3 tools/sc_thr_sweep.py rf_results/clean_sf7_bw250 --thr 460,115,82,58 --snr=-12:0:2
+python3 tools/sc_thr_sweep.py rf_results/clean_sf7_bw250 --snr none --thr 82 --noise-windows 250 --gap 0
+```
+
+Results are in `planning/sc-threshold-sensitivity-2026-12-08.md` (Open Risk #88).
+
+### 7.4 DDR replay (`DDR_REPLAY=1` image)
+
+The MIG puts DDR3 at 0x80000000. `rtl/ddr_sample_reader.v` feeds the injector,
+configured through registers 0x64-0x7C (see the `axi_inj_ctrl.v` header).
+
+- Firmware: `CMD_DDR_WRITE/CONFIG/READ/STATUS` (19-22). Each is acknowledged,
+  so uploads run stop-and-wait. REPLAY_START and LOOP_START arm the reader
+  automatically.
+- Host: `tools/ddr_io.py`, or `run_loop_soak.py --ddr` to lift the 16k-sample
+  limit.
+- Simulation: `make sim_ddr_replay`.
+- Status: built and meets timing (WNS +1.27 ns), not yet run on the board.
+
+### 7.5 Output symbol check (full loop)
+
+`rtl/out_capture.v` (registers 0x80-0x94) records `trouper_top`'s remod output,
+the 1-bit I/Q that the SX1302 would receive. It is CIC-3 decimated by 64 to
+500 kS/s and stores 16,384 samples, starting at replay start.
+
+```bash
+python3 tools/out_symbol_check.py rf_results/clean_sf7_bw250 --packets 10 --save rf_results/outcheck
+```
+
+- `tools/lora_sym.py` demodulates LoRa symbols from the input window and from
+  the lag-aligned output on the same grid.
+- Per packet it reports: lag, gain, exact and gross (> 1 bin) symbol
+  mismatches, and the residual SNR after a gain fit.
+- Only valid in BENCH_CLK builds, where the capture clock is the DSP clock.
+- Simulation: `make sim_out_capture`.
 
 ---
 

@@ -1,0 +1,49 @@
+--- a/src/control/psram_buf_ctrl.v
++++ b/src/control/psram_buf_ctrl.v
+@@ -330,6 +330,7 @@
+     // -----------------------------------------------------------------------
+     reg [5:0] sub;
+     reg       qpi_busy;
++    reg       packet_end_pending; // assessment-only candidate
+ 
+     reg [63:0] wr_data;  // {i0,q0,i1,q1,i2,q2,i3,q3} latched from iq_valid
+     reg [63:0] rd_data;  // accumulated nibbles from PSRAM during read phase
+@@ -497,6 +498,7 @@
+             w_commit_late  <= 1'b0;
+             overflow       <= 1'b0;
+             sample_skip    <= 1'b0;
++            packet_end_pending <= 1'b0;
+             state_dbg      <= 3'd0;
+         end else begin
+             if (qpi_step)
+@@ -1160,7 +1162,12 @@
+                 // 2026-07-12, Open Risks #25).
+                 // ------------------------------------------------------------
+                 S_REPLAY: begin
+-                    if (packet_end) begin
++                    if (packet_end) packet_end_pending <= 1'b1;
++                    // Preserve every write subcycle. Leave once the write
++                    // has advanced wr_ptr; no replay read needs to finish.
++                    if ((packet_end || packet_end_pending) &&
++                        (!qpi_busy || sub >= 6'd26)) begin
++                        packet_end_pending <= 1'b0;
+                         buf_base_valid  <= 1'b0;
+                         buf_active      <= 1'b0;
+                         bufbase_pending <= 1'b0;  // defensive: bufbase_pending
+@@ -1177,6 +1184,16 @@
+                         ce_n           <= 1'b1;
+                         sio_oe         <= 4'd0;
+                         state          <= S_WRITE;
++                        // An idle packet_end can coincide with iq_valid.
++                        // Start that capture in S_WRITE instead of losing it.
++                        if (!qpi_busy && iq_valid && psram_en && !qspi_owner) begin
++                            wr_data <= {iq_i0, iq_q0, iq_i1, iq_q1,
++                                        iq_i2, iq_q2, iq_i3, iq_q3};
++                            del_addr <= ((wr_ptr - del_offset_r) & AMASK) |
++                                        {20'd0, sc_ant_sel, 1'b0};
++                            dbg_mode <= 1'b0;
++                            qpi_busy <= 1'b1;
++                        end
+                     end else if (!qpi_busy) begin
+                         ce_n   <= 1'b1;
+                         sio_oe <= 4'd0;

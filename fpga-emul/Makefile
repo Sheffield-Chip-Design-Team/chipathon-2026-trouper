@@ -56,6 +56,7 @@ ASIC_SRCS   = $(ASIC_RTL)/top/trouper_top.v             \
 FPGA_SRCS   = $(RTL)/sync_fifo.v    \
               $(RTL)/psram_model.v  \
               $(RTL)/axi_inj_ctrl.v \
+              $(RTL)/out_capture.v  \
               $(RTL)/fpga_dsp_wrap.v
 
 # ============================================================================
@@ -97,16 +98,30 @@ sim_spi_reg: obj_dir_spi_reg/Vtb_fpga_spi_reg
 sim_inj_replay: obj_dir_inj_replay/Vtb_axi_inj_replay
 	$<
 
-obj_dir_inj_replay/Vtb_axi_inj_replay: tb/tb_axi_inj_replay.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v
+obj_dir_inj_replay/Vtb_axi_inj_replay: tb/tb_axi_inj_replay.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v $(RTL)/out_capture.v
 	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_inj_replay \
 	    --top-module tb_axi_inj_replay $^
 
 sim_inj_loop: obj_dir_inj_loop/Vtb_axi_inj_loop
 	$<
 
-obj_dir_inj_loop/Vtb_axi_inj_loop: tb/tb_axi_inj_loop.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v
+obj_dir_inj_loop/Vtb_axi_inj_loop: tb/tb_axi_inj_loop.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v $(RTL)/out_capture.v
 	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_inj_loop \
 	    --top-module tb_axi_inj_loop $^
+
+sim_out_capture: obj_dir_out_capture/Vtb_out_capture
+	$<
+
+obj_dir_out_capture/Vtb_out_capture: tb/tb_out_capture.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v $(RTL)/out_capture.v
+	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_out_capture \
+	    --top-module tb_out_capture $^
+
+sim_ddr_replay: obj_dir_ddr_replay/Vtb_ddr_replay
+	$<
+
+obj_dir_ddr_replay/Vtb_ddr_replay: tb/tb_ddr_replay.v $(RTL)/sync_fifo.v $(RTL)/axi_inj_ctrl.v $(RTL)/ddr_sample_reader.v $(RTL)/out_capture.v
+	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Wno-INITIALDLY --Mdir obj_dir_ddr_replay \
+	    --top-module tb_ddr_replay $^
 
 obj_dir_spi_reg/Vtb_fpga_spi_reg: tb/tb_fpga_spi_reg.v $(FPGA_SRCS) $(ASIC_SRCS)
 	$(VERILATOR) $(VFLAGS) --Wno-PROCASSINIT --Mdir obj_dir_spi_reg \

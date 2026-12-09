@@ -1,0 +1,24 @@
+SNR -16.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.773 PER 0.97 lag 254 (agree 0.775)  blind: SER 0.706 PER 0.95 lag 255 (agree 0.8)  | host ant0 0.758 genie MRC 0.161  | blind err straddling W switch 50/70 vs other 402/570
+SNR -14.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.584 PER 0.95 lag 254 (agree 0.925)  blind: SER 0.445 PER 0.80 lag 255 (agree 0.95)  | host ant0 0.569 genie MRC 0.042  | blind err straddling W switch 34/70 vs other 251/570
+SNR -12.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.419 PER 0.75 lag 254 (agree 0.95)  blind: SER 0.264 PER 0.55 lag 255 (agree 0.975)  | host ant0 0.423 genie MRC 0.022  | blind err straddling W switch 15/71 vs other 154/569
+SNR -10.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.264 PER 0.55 lag 254 (agree 1.0)  blind: SER 0.156 PER 0.30 lag 255 (agree 1.0)  | host ant0 0.253 genie MRC 0.008  | blind err straddling W switch 13/69 vs other 87/571
+SNR -8.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.272 PER 0.53 lag 254 (agree 0.975)  blind: SER 0.092 PER 0.23 lag 255 (agree 0.975)  | host ant0 0.270 genie MRC 0.000  | blind err straddling W switch 7/72 vs other 52/568
+SNR -6.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.148 PER 0.35 lag 254 (agree 0.975)  blind: SER 0.036 PER 0.12 lag 255 (agree 1.0)  | host ant0 0.141 genie MRC 0.000  | blind err straddling W switch 2/69 vs other 21/571
+SNR -4.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.158 PER 0.33 lag 254 (agree 1.0)  blind: SER 0.002 PER 0.03 lag 255 (agree 1.0)  | host ant0 0.148 genie MRC 0.000  | blind err straddling W switch 0/66 vs other 1/574
+SNR -2.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.108 PER 0.23 lag 254 (agree 0.975)  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.106 genie MRC 0.000  | blind err straddling W switch 0/68 vs other 0/572
+SNR +0.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.028 PER 0.12 lag 254 (agree 1.0)  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.023 genie MRC 0.000  | blind err straddling W switch 0/71 vs other 0/569
+SNR +2.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.008 PER 0.05 lag 254 (agree 1.0)  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.008 genie MRC 0.000  | blind err straddling W switch 0/70 vs other 0/570
+SNR +4.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  single: SER 0.008 PER 0.07 lag 254 (agree 1.0)  blind: SER 0.000 PER 0.00 lag 255 (agree 1.0)  | host ant0 0.006 genie MRC 0.000  | blind err straddling W switch 0/69 vs other 0/571
+-> rf_results/blind_snr/sf7_bw250_rayleigh.json
+EXIT 0

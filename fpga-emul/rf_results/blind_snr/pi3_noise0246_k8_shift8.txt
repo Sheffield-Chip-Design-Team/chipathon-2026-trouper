@@ -1,0 +1,11 @@
+SNR -14.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.870 PER 1.00 lag 255 (agree 0.7)  | host ant0 0.655 genie MRC 0.230  | blind err straddling W switch 61/71 vs other 496/569
+SNR -12.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.773 PER 1.00 lag 255 (agree 0.875)  | host ant0 0.448 genie MRC 0.062  | blind err straddling W switch 55/74 vs other 440/566
+SNR -10.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.733 PER 1.00 lag 255 (agree 0.8)  | host ant0 0.302 genie MRC 0.020  | blind err straddling W switch 50/74 vs other 419/566
+SNR -8.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.566 PER 0.95 lag 255 (agree 0.9)  | host ant0 0.169 genie MRC 0.003  | blind err straddling W switch 43/74 vs other 319/566
+SNR -6.0 dB: 1110528 samples x4 (8.9 MB), clip 0.0e+00
+  blind: SER 0.425 PER 0.88 lag 255 (agree 0.95)  | host ant0 0.180 genie MRC 0.000  | blind err straddling W switch 26/71 vs other 246/569
+-> rf_results/blind_snr/pi3_noise0246_k8_shift8.json

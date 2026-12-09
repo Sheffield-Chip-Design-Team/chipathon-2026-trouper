@@ -123,6 +123,30 @@ static void uart_boot_init(void) {
 #define INJ_GAP_LEN     (INJ_BASE + 0x58)
 #define INJ_LOOP_COUNT  (INJ_BASE + 0x5C)
 #define INJ_SAMPLE_CNT  (INJ_BASE + 0x60)
+/* DDR source (DDR_REPLAY builds; inert elsewhere, DDR_STATUS.calib reads 0) */
+#define INJ_DDR_BASE    (INJ_BASE + 0x64)
+#define INJ_DDR_LENGTH  (INJ_BASE + 0x68)
+#define INJ_DDR_CTRL    (INJ_BASE + 0x6C)   /* [0] SRC [1] ARM [2] STREAM */
+#define INJ_DDR_STATUS  (INJ_BASE + 0x70)   /* [0] calib [1] underrun [2] axi err [3] armed [15:8] level */
+#define INJ_DDR_RING    (INJ_BASE + 0x74)
+#define INJ_DDR_LIMIT   (INJ_BASE + 0x78)
+#define INJ_DDR_FETCHED (INJ_BASE + 0x7C)
+/* Output capture: trouper_top remod bits, CIC /64, 16-bit {I,Q} (BENCH_CLK) */
+#define INJ_OUT_CTRL    (INJ_BASE + 0x80)   /* [0] ARM (rising edge) */
+#define INJ_OUT_STATUS  (INJ_BASE + 0x84)   /* [0] busy [1] done [30:16] count */
+#define INJ_OUT_DELAY   (INJ_BASE + 0x88)
+#define INJ_OUT_LEN     (INJ_BASE + 0x8C)
+#define INJ_OUT_ADDR    (INJ_BASE + 0x90)
+#define INJ_OUT_DATA    (INJ_BASE + 0x94)
+#define INJ_OUT_AT      (INJ_BASE + 0x98)   /* trigger SAMPLE_COUNT when OUT_CTRL[1] */   /* read: word at OUT_ADDR, OUT_ADDR++ */
+#if defined(XPAR_MIG_0_BASEADDRESS)
+  #define DDR_ADDR XPAR_MIG_0_BASEADDRESS
+#elif defined(XPAR_MIG7SERIES_0_BASEADDR)
+  #define DDR_ADDR XPAR_MIG7SERIES_0_BASEADDR
+#else
+  #define DDR_ADDR 0x80000000UL               /* create_project.tcl pins it here */
+#endif
+#define DDR_SIZE        0x10000000UL          /* 256 MB */
 
 #define INJ_STATUS_FIFO_EMPTY (1u << 0)
 #define INJ_STATUS_FIFO_FULL  (1u << 1)
@@ -206,6 +230,9 @@ static void uart_boot_init(void) {
 #define REG_PSRAM_DBG_DATA     0x76u   /* R, pops one byte per read */
 #define REG_PSRAM_DBG_WDATA    0x79u   /* W, pushes one byte per write */
 #define REG_RX_HOLD            0x1Au
+#define REG_TACC_CFG           0x27u   /* [3:0] window syms [4] BLIND_EN [5] TACC_FILT */
+#define REG_REPLAY_DELAY_LO    0x77u
+#define REG_REPLAY_DELAY_HI    0x78u
 #define REG_W_BANK_BASE       0x30u   /* 16 bytes: 4 branches x {re_hi,re_lo,im_hi,im_lo} */
 #define REG_Z_BASE             0x40u   /* 36 bytes: 6 complex int24 off-diagonal pairs */
 #define REG_ZDIAG_BASE        0x64u   /* 12 bytes: 4 branches x 3-byte [31:8] */
@@ -261,6 +288,11 @@ static void uart_boot_init(void) {
 #define MAGIC_CONTROL       0x43544C52u  /* "CTLR" */
 #define PKT_STATUS          2u
 #define PKT_SOAK            3u   /* per-event loop-soak record (Mode A) */
+#define PKT_DDR_ACK         4u   /* [5]=cmd [6..9]=offset [10..13]=DDR_STATUS [14..15]=err */
+#define PKT_DDR_DATA        5u
+#define PKT_BLIND           8u   /* per-block blind-combining record (blind_rec_t) */
+#define PKT_TW_ACK          7u   /* timed register ops done: [5]=n, n x 16 B {target,actual,loop,op,addr,data,rb} */
+#define PKT_OUT_DATA        6u   /* [5]=0 [6..7]=addr [8..9]=n words [10..]=n x u32 LE {I<<16|Q} */   /* [5]=0 [6..9]=offset [10..11]=n [12..]=raw DDR bytes */
 
 #define MAX_INJ_SAMPLES     512u  /* max samples per inject UDP packet */
 
@@ -289,6 +321,34 @@ static void uart_boot_init(void) {
 #define CMD_LOOP_CONFIG         16u  /* [5..8] GAP_LEN BE u32, [9] {MOD_SYNC,RESEED,LOOP_EN} */
 #define CMD_LOOP_START          17u  /* clear IRQs, enter soak mode, start looping replay */
 #define CMD_LOOP_STOP           18u  /* abort replay, leave soak mode */
+/* DDR sample store (DDR_REPLAY builds). Offsets are bytes from DDR_ADDR;
+ * sample k of a capture at offset B lives at B + 2k as a LE halfword
+ * {I[15:8],Q[7:0]}. Every DDR command is acknowledged (PKT_DDR_ACK on 5006)
+ * so the host can run stop-and-wait uploads. */
+#define CMD_DDR_WRITE           19u  /* [5..8] offset BE (4-aligned) [9..10] n samples BE
+                                        (<= DDR_MAX_WR) [11..] n x {I,Q} */
+#define CMD_DDR_CONFIG          20u  /* [5..8] offset BE [9..12] length samples BE
+                                        [13..16] ring samples BE (0 = length) [17] {QUAD,STREAM,-,SRC} */
+#define CMD_DDR_READ            21u  /* [5..8] offset BE [9..10] n bytes BE (<= 1024) */
+#define CMD_DDR_STATUS          22u  /* ack only: DDR_STATUS + FETCHED on UART */
+#define DDR_MAX_WR              700u
+#define CMD_OUT_ARM             23u  /* [5..8] delay BE [9..10] len BE; arms capture at the
+                                        next replay start; ack = PKT_DDR_ACK with OUT_STATUS */
+#define CMD_OUT_READ            24u  /* [5..6] addr BE [7..8] n words BE (<= 350) */
+#define CMD_TIMED_OPS           25u  /* [5]=n (1..TW_MAX), then n x 7 B {target u32 BE (INJ_SAMPLE_CNT),
+                                      * op (0 write+readback, 1 read, 2 write only), addr, data}, sorted
+                                      * by target; replaces any pending batch, except an all-zero-target
+                                      * batch, which runs at once; acked with PKT_TW_ACK */
+/* Blind block combining (BLIND_EN, 0x27[4]; planning/blind-combining-direction-2026-12-09.md).
+ * The injector loop must already be configured (CMD_REPLAY_CONFIG/UPLOAD + CMD_LOOP_CONFIG). */
+#define CMD_BLIND_CONFIG        26u  /* [5]=W syms [6]=flags {bit0 TACC_FILT} [7]=K blocks summed (1..8)
+                                      * [8]=lag (1: W in the same gap, delay = 1 period; 2: pipelined,
+                                      * delay = 2 periods) [9..10]=REPLAY_DELAY units of 64 samples BE.
+                                      * flags bit1 NO_SHIFT: plain power iteration (no min-diag shift) */
+#define CMD_BLIND_START         27u  /* enter blind mode, clear IRQs, start the injector loop */
+#define CMD_BLIND_STOP          28u  /* stop the injector, leave blind mode (BLIND_EN=0) */
+#define CMD_STIM_START          29u  /* start the injector loop only: NO host-SPI traffic and
+                                      * no IRQ servicing, for an external host (RPi, SW0 up) */
 
 /* -----------------------------------------------------------------------
  * Ethernet helpers (identical to AFE eval firmware)
@@ -420,6 +480,9 @@ static void handle_icmp(const u8 *rx, unsigned rlen) {
  * {R/W#, addr[6:0]} followed by N data bytes, HOST_CS held low for the
  * whole burst (auto-increment address).
  * ----------------------------------------------------------------------- */
+static void tw_service(void);   /* timed register ops, defined below */
+static u8 soak_mode;            /* tentative definition; set by CMD_LOOP_START */
+
 static void reg_write(u8 addr, u8 data) {
     u8 tx[2] = { (u8)(addr & 0x7Fu), data };
     XSpi_SetSlaveSelect(&SpiHost, 1u);
@@ -497,8 +560,31 @@ static u32 read_n_acc(void) {
 
 /* Compute from an already captured register window and return the 16-byte
  * big-endian Q1.15 shadow-bank image. Layout of z[] is exactly 0x40-0x6f. */
+/* Z register window -> 16 values in compute order: r01 q01 r02 q02 r03 q03
+ * r12 q12 r13 q13 r23 q23 (signed) then Zdiag 0..3 (unsigned). */
+static void z_to_vals(const u8 z[Z_MATRIX_LEN], s32 v[16]) {
+    int k;
+    for (k = 0; k < 12; k++) v[k] = read_s24(z + 3 * k);
+    for (k = 0; k < 4; k++)  v[12 + k] = (s32)read_u24(z + 0x24 + 3 * k);
+}
+
+static int compute_eigvec_vals(const s32 v[16], u8 weights[W_BANK_LEN], int shift);
+
 static int compute_eigvec_weights(const u8 z[Z_MATRIX_LEN], u32 n_acc,
                                   u8 weights[W_BANK_LEN]) {
+    s32 v[16];
+    if (n_acc == 0u) return 0;
+    z_to_vals(z, v);
+    return compute_eigvec_vals(v, weights, 0);
+}
+
+/* shift != 0: subtract min(diag) * I before the power iteration. The
+ * eigenvectors are unchanged, but when the noise floor dominates Z the top
+ * two eigenvalues are nearly equal and 8 unshifted iterations barely leave
+ * e0 (bench + host emulation 2026-12-09: SER 0.105 vs 0.008 exact at
+ * -10 dB/branch, Rayleigh SF7); shifted, 8 iterations match the exact
+ * eigenvector. Used by the blind path, which has no separate noise estimate. */
+static int compute_eigvec_vals(const s32 v[16], u8 weights[W_BANK_LEN], int shift) {
     s32 r01, q01, r02, q02, r03, q03;
     s32 r12, q12, r13, q13, r23, q23;
     u32 zd0, zd1, zd2, zd3, mx = 1u, t;
@@ -509,16 +595,16 @@ static int compute_eigvec_weights(const u8 z[Z_MATRIX_LEN], u32 n_acc,
     s32 vi[4] = { 0, 0, 0, 0 };
     int sh = 0, iter, k;
 
-    if (n_acc == 0u) return 0;
-
-    r01=read_s24(z+0x00); q01=read_s24(z+0x03);
-    r02=read_s24(z+0x06); q02=read_s24(z+0x09);
-    r03=read_s24(z+0x0c); q03=read_s24(z+0x0f);
-    r12=read_s24(z+0x12); q12=read_s24(z+0x15);
-    r13=read_s24(z+0x18); q13=read_s24(z+0x1b);
-    r23=read_s24(z+0x1e); q23=read_s24(z+0x21);
-    zd0=read_u24(z+0x24); zd1=read_u24(z+0x27);
-    zd2=read_u24(z+0x2a); zd3=read_u24(z+0x2d);
+    r01=v[0]; q01=v[1]; r02=v[2]; q02=v[3]; r03=v[4]; q03=v[5];
+    r12=v[6]; q12=v[7]; r13=v[8]; q13=v[9]; r23=v[10]; q23=v[11];
+    zd0=(u32)v[12]; zd1=(u32)v[13]; zd2=(u32)v[14]; zd3=(u32)v[15];
+    if (shift) {
+        u32 c = zd0;
+        if (zd1 < c) c = zd1;
+        if (zd2 < c) c = zd2;
+        if (zd3 < c) c = zd3;
+        zd0 -= c; zd1 -= c; zd2 -= c; zd3 -= c;
+    }
 
 #define UPD_ABS(x) do { t=abs_s32(x); if(t>mx) mx=t; } while(0)
     UPD_ABS(r01); UPD_ABS(q01); UPD_ABS(r02); UPD_ABS(q02);
@@ -543,6 +629,7 @@ static int compute_eigvec_weights(const u8 z[Z_MATRIX_LEN], u32 n_acc,
 
     for (iter=0; iter<EIGVEC_ITERS; iter++) {
         s32 wr[4], wi[4]; u32 wmx=1u; int sh2=0;
+        tw_service();   /* keep timed ops on time during the ~ms compute */
         wr[0]=(s32)d0*vr[0]+(s32)m01r*vr[1]-(s32)m01i*vi[1]+(s32)m02r*vr[2]-(s32)m02i*vi[2]+(s32)m03r*vr[3]-(s32)m03i*vi[3];
         wi[0]=(s32)d0*vi[0]+(s32)m01r*vi[1]+(s32)m01i*vr[1]+(s32)m02r*vi[2]+(s32)m02i*vr[2]+(s32)m03r*vi[3]+(s32)m03i*vr[3];
         wr[1]=(s32)m01r*vr[0]+(s32)m01i*vi[0]+(s32)d1*vr[1]+(s32)m12r*vr[2]-(s32)m12i*vi[2]+(s32)m13r*vr[3]-(s32)m13i*vi[3];
@@ -571,7 +658,9 @@ static void handle_training_done(void) {
     u8 z[Z_MATRIX_LEN], weights[W_BANK_LEN];
     u32 total_start=timer_read(), compute_start, compute_ticks, total_ticks;
     u32 n_acc=read_n_acc();
+    tw_service();
     read_z_matrix(z);
+    tw_service();
     compute_start=timer_read();
     if (!compute_eigvec_weights(z,n_acc,weights)) {
         mrc_bench_n_acc = n_acc;
@@ -587,7 +676,8 @@ static void handle_training_done(void) {
     mrc_bench_compute_ticks = compute_ticks;
     mrc_bench_total_ticks = total_ticks;
     mrc_bench_state = 1u;
-    xil_printf("MRC: N_ACC=%u compute=%u cyc (%u us) total=%u cyc (%u us)\r\n",
+    tw_service();
+    if (!soak_mode) xil_printf("MRC: N_ACC=%u compute=%u cyc (%u us) total=%u cyc (%u us)\r\n",
                (unsigned)n_acc,(unsigned)compute_ticks,(unsigned)(compute_ticks/100u),
                (unsigned)total_ticks,(unsigned)(total_ticks/100u));
 }
@@ -711,6 +801,53 @@ typedef struct {
     u8  w_bank[W_BANK_LEN]; /* valid when irq & PACKET_DONE */
 } soak_rec_t;
 
+/* -----------------------------------------------------------------------
+ * Timed register ops (2026-12-08, register-write fuzzing). The host queues up
+ * to TW_MAX trouper register writes/reads, each fired when the injector's
+ * free-running sample counter reaches its target, so a write can be placed at
+ * a chosen point of a looped packet (lock, training window, replay, gap...).
+ * Main-loop polling: typical latency a few samples; the ack reports the
+ * counter value actually seen just before each op so late ops are visible.
+ * ----------------------------------------------------------------------- */
+#define TW_MAX 12u
+typedef struct { u32 target, actual, loop; u8 op, addr, data, rb; } tw_op_t;
+static tw_op_t tw[TW_MAX];
+static u8 tw_n = 0, tw_i = 0;
+
+static void tw_exec(tw_op_t *o) {
+    o->actual = INJ_RD(INJ_SAMPLE_CNT);
+    o->loop   = INJ_RD(INJ_LOOP_COUNT);
+    if (o->op == 1u)      o->rb = reg_read(o->addr);
+    else {
+        reg_write(o->addr, o->data);
+        o->rb = (o->op == 0u) ? reg_read(o->addr) : 0u;
+    }
+}
+
+static void tw_send(const tw_op_t *ops, u8 n) {
+    u8 i, *p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT, (u16)(8u + 16u * n));
+    be32w(p, MAGIC_DATA); p[4] = PKT_TW_ACK; p[5] = n; p[6] = 0; p[7] = 0;
+    for (i = 0; i < n; ++i) {
+        u8 *e = p + 8u + 16u * i;
+        be32w(e, ops[i].target); be32w(e + 4, ops[i].actual); be32w(e + 8, ops[i].loop);
+        e[12] = ops[i].op; e[13] = ops[i].addr; e[14] = ops[i].data; e[15] = ops[i].rb;
+    }
+    eth_send(TxBuf, (unsigned)(p - TxBuf + 8u + 16u * n));
+}
+
+static void tw_service(void) {
+    while (tw_i < tw_n) {
+        tw_op_t *o = &tw[tw_i];
+        if ((s32)(INJ_RD(INJ_SAMPLE_CNT) - o->target) < 0) return;
+        tw_exec(o);
+        tw_i++;
+    }
+    if (tw_n) {
+        tw_send(tw, tw_n);
+        tw_n = 0; tw_i = 0;
+    }
+}
+
 static void soak_service(void) {
     soak_rec_t r;
     u8 irq = reg_read(REG_IRQ_STATUS);
@@ -749,6 +886,147 @@ static void soak_service(void) {
 }
 
 /* -----------------------------------------------------------------------
+ * Blind block combining (2026-12-09). BLIND_EN runs training_acc on a free
+ * grid of (W+1)-symbol periods: W symbols accumulated, TRAINING_DONE + IRQ,
+ * then a 1-symbol gap before the next period re-zeroes Z, so Z must be read
+ * inside the gap. TRAINING_STATUS.DONE (0x20[0]) stays 1 for exactly that
+ * gap, so reading it after the critical SPI work is an exact in-gap check.
+ * PSRAM replays continuously at REPLAY_DELAY x 64 samples behind live:
+ *   lag 1: delay = 1 period, the replay of block k starts at the end of its
+ *          own gap -> read Z, compute and write W all inside the gap;
+ *   lag 2: delay = 2 periods, the replay of block k starts at the end of the
+ *          NEXT block's gap -> in each gap write the W computed last period,
+ *          then read Z; the compute has a whole period.
+ * W is the eigenvector of the sum of the last K blocks' Z (sliding window).
+ * One PKT_BLIND record per block; the periodic status snapshot is off
+ * (it would read-and-clear IRQ_STATUS).
+ * ----------------------------------------------------------------------- */
+#define BLIND_KMAX 8u
+static u8  blind_mode = 0, blind_win = 8, blind_filt = 1, blind_k = 8, blind_lag = 2, blind_shift = 1;
+static u16 blind_delay = 0;
+static u32 blind_seq = 0;
+static s32 blind_ring[BLIND_KMAX][16];
+static u8  blind_ring_n = 0, blind_ring_i = 0;
+static u8  blind_w_pend[W_BANK_LEN], blind_have_pend = 0;
+
+typedef struct {
+    u32 seq;
+    u32 s_irq;           /* INJ_SAMPLE_CNT when the IRQ was seen */
+    u32 s_crit;          /* ... after the in-gap SPI work (Z read [+ W write]) */
+    u32 s_w;             /* ... after this record's W write (0 = none) */
+    u32 t_crit;          /* timer ticks (10 ns) IRQ seen -> critical work done */
+    u32 t_compute;       /* timer ticks spent in the eigenvector */
+    u32 loop_count;      /* INJ_LOOP_COUNT */
+    u8  irq;             /* IRQ_STATUS seen */
+    u8  st_crit;         /* TRAINING_STATUS after the critical work ([0]=still in gap) */
+    u8  st_w;            /* TRAINING_STATUS after the W write (lag 1) */
+    u8  flags;           /* [0] compute ok [1] W written [2] ring full */
+    u8  n_acc[3];
+    u8  pad;
+    u8  z[Z_MATRIX_LEN]; /* this block's raw Z window 0x40-0x6F */
+    u8  w[W_BANK_LEN];   /* W written in this record (lag 1) or computed (lag 2) */
+} blind_rec_t;
+
+static void blind_send(const blind_rec_t *r) {
+    u8 *p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT,
+                          (u16)(12u + sizeof(blind_rec_t)));
+    be32w(p, MAGIC_DATA); p[4] = PKT_BLIND; p[5] = 0;
+    be16w(p + 6, 1); be32w(p + 8, udp_seq);
+    memcpy(p + 12, r, sizeof(*r));
+    udp_seq++;
+    eth_send(TxBuf, (unsigned)(p + 12 - TxBuf + sizeof(blind_rec_t)));
+}
+
+/* External-host mode (CMD_STIM_START): the RPi owns the chip SPI, so the
+ * firmware only timestamps each rising edge of the chip IRQ seen on the
+ * axi_gpio_irq input (no SPI) and sends a PKT_BLIND record with seq + s_irq
+ * (flags 0x80) -- the PC uses it to locate the block grid / W switches. */
+#ifndef XPAR_AXI_GPIO_IRQ_BASEADDR
+  #define XPAR_AXI_GPIO_IRQ_BASEADDR 0x40010000u
+#endif
+static u8 stim_ext = 0, stim_irq_prev = 0;
+static void stim_irq_service(void) {
+    u8 lvl = (u8)(Xil_In32(XPAR_AXI_GPIO_IRQ_BASEADDR) & 1u);
+    if (lvl && !stim_irq_prev) {
+        blind_rec_t r;
+        memset(&r, 0, sizeof(r));
+        r.s_irq = INJ_RD(INJ_SAMPLE_CNT);
+        r.seq = blind_seq++;
+        r.loop_count = INJ_RD(INJ_LOOP_COUNT);
+        r.flags = 0x80u;
+        blind_send(&r);
+    }
+    stim_irq_prev = lvl;
+}
+
+static void blind_service(void) {
+    blind_rec_t r;
+    u32 t0, tc;
+    s32 v[16], sum[16];
+    u8 irq = reg_read(REG_IRQ_STATUS);
+    int k, j, ok;
+    if (!(irq & IRQ_TRAINING_DONE)) return;
+    t0 = timer_read();
+    memset(&r, 0, sizeof(r));
+    r.seq = blind_seq++;
+    r.s_irq = INJ_RD(INJ_SAMPLE_CNT);
+    r.irq = irq;
+    if (blind_lag == 2u && blind_have_pend) {      /* deadline: this gap */
+        reg_write_burst(REG_W_BANK_BASE, blind_w_pend, W_BANK_LEN);
+        r.flags |= 2u;
+    }
+    reg_read_burst(REG_N_ACC_HI, r.n_acc, 3);
+    read_z_matrix(r.z);
+    r.st_crit = reg_read(REG_TRAINING_STATUS);
+    r.s_crit = INJ_RD(INJ_SAMPLE_CNT);
+    r.t_crit = timer_read() - t0;
+    reg_write(REG_IRQ_CLEAR, IRQ_TRAINING_DONE);
+
+    z_to_vals(r.z, v);
+    memcpy(blind_ring[blind_ring_i], v, sizeof(v));
+    blind_ring_i = (u8)((blind_ring_i + 1u) % blind_k);
+    if (blind_ring_n < blind_k) blind_ring_n++;
+    if (blind_ring_n == blind_k) r.flags |= 4u;
+    memset(sum, 0, sizeof(sum));
+    for (j = 0; j < blind_ring_n; j++)
+        for (k = 0; k < 16; k++) sum[k] += blind_ring[j][k];
+    tc = timer_read();
+    ok = compute_eigvec_vals(sum, r.w, blind_shift);
+    r.t_compute = timer_read() - tc;
+    if (ok) {
+        r.flags |= 1u;
+        if (blind_lag == 1u) {
+            reg_write_burst(REG_W_BANK_BASE, r.w, W_BANK_LEN);
+            r.s_w = INJ_RD(INJ_SAMPLE_CNT);
+            r.st_w = reg_read(REG_TRAINING_STATUS);
+            r.flags |= 2u;
+        } else {
+            memcpy(blind_w_pend, r.w, W_BANK_LEN);
+            blind_have_pend = 1;
+        }
+    }
+    r.loop_count = INJ_RD(INJ_LOOP_COUNT);
+    blind_send(&r);
+}
+
+/* psram_buf_ctrl latches the replay offset when BLIND_EN rises, so the
+ * delay MUST be written before 0x27[4] (and restored only after it clears). */
+static void blind_set(u8 en) {
+    reg_write(REG_RX_HOLD, 0x01u);
+    if (en) {
+        reg_write(REG_REPLAY_DELAY_LO, (u8)(blind_delay & 0xFFu));
+        reg_write(REG_REPLAY_DELAY_HI, (u8)(blind_delay >> 8));
+    }
+    reg_write(REG_TACC_CFG, (u8)((blind_win & 0x0Fu) | (en ? 0x10u : 0u) |
+                                ((en && blind_filt) ? 0x20u : 0u)));
+    if (!en) {  /* back to the packet-mode default margin (1500 samples) */
+        reg_write(REG_REPLAY_DELAY_LO, 0xDCu);
+        reg_write(REG_REPLAY_DELAY_HI, 0x05u);
+    }
+    reg_write(REG_RX_HOLD, 0x00u);
+}
+
+/* -----------------------------------------------------------------------
  * Handle inject packet: host -> FPGA samples for the axi_inj_ctrl FIFO
  * (fpga_dsp_wrap's SD-modulator injection path -- see file header)
  * ----------------------------------------------------------------------- */
@@ -782,6 +1060,35 @@ static void handle_inject_pkt(const u8 *payload, unsigned plen) {
 }
 
 /* -----------------------------------------------------------------------
+ * DDR sample store helpers
+ * ----------------------------------------------------------------------- */
+/* DDR_STATUS.underrun is clear-on-read: read it exactly once per ack. */
+static void send_ddr_ack_st(u8 cmd, u32 off, u32 st, u16 err) {
+    u8 *p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT, 16u);
+    be32w(p, MAGIC_DATA); p[4] = PKT_DDR_ACK; p[5] = cmd;
+    be32w(p + 6, off); be32w(p + 10, st); be16w(p + 14, err);
+    eth_send(TxBuf, (unsigned)(p - TxBuf + 16u));
+}
+static void send_ddr_ack(u8 cmd, u32 off, u16 err) {
+    u8 *p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT, 16u);
+    be32w(p, MAGIC_DATA); p[4] = PKT_DDR_ACK; p[5] = cmd;
+    be32w(p + 6, off); be32w(p + 10, INJ_RD(INJ_DDR_STATUS) & ~2u); be16w(p + 14, err);
+    eth_send(TxBuf, (unsigned)(p - TxBuf + 16u));
+}
+
+/* With DDR_SRC set, (re)arm the reader so it flushes and prefetches from
+ * sample 0 before the pacer's first pop. No-op for BRAM replay. */
+static void ddr_arm_if_src(void) {
+    u32 c = INJ_RD(INJ_DDR_CTRL);
+    u32 t = 100000;
+    if (!(c & 1u)) return;
+    INJ_WR(INJ_DDR_CTRL, c & ~2u);
+    INJ_WR(INJ_DDR_CTRL, c | 2u);
+    while ((((INJ_RD(INJ_DDR_STATUS) >> 8) & 0xFFu) < 8u) && --t) ;
+    if (!t) xil_printf("DDR: arm timeout, status=0x%08X\r\n", (unsigned)INJ_RD(INJ_DDR_STATUS));
+}
+
+/* -----------------------------------------------------------------------
  * Handle control packet (UDP port 5008)
  * ----------------------------------------------------------------------- */
 static void handle_control_pkt(const u8 *payload, unsigned plen) {
@@ -800,7 +1107,7 @@ static void handle_control_pkt(const u8 *payload, unsigned plen) {
     }
 
     case CMD_SET_SC_THR: {
-        if (plen < 10) return;
+        if (plen < 9) { xil_printf("CTRL: SET_SC_THR short (%u B), ignored\r\n", plen); return; }
         u16 thr  = be16r(payload+6) & 0x0FFFu;
         u8  hits = payload[8] & 0x3u;
         if (hits == 0u) hits = 1u;
@@ -874,6 +1181,8 @@ static void handle_control_pkt(const u8 *payload, unsigned plen) {
 
     case CMD_REPLAY_START:
         INJ_WR(INJ_CTRL, 0u);  /* exclusive with the preserved live-FIFO mode */
+        INJ_WR(INJ_REPLAY_CTRL, 2u);
+        ddr_arm_if_src();
         INJ_WR(INJ_REPLAY_CTRL, 1u);
         xil_printf("CTRL: replay start\r\n");
         break;
@@ -1013,6 +1322,50 @@ static void handle_control_pkt(const u8 *payload, unsigned plen) {
         break;
     }
 
+    case CMD_BLIND_CONFIG:
+        if (plen < 11u) return;
+        blind_win   = payload[5] & 0x0Fu;
+        blind_filt  = payload[6] & 1u;
+        blind_shift = (payload[6] & 2u) ? 0u : 1u;   /* flags bit1 = NO_SHIFT */
+        blind_k     = (payload[7] < 1u) ? 1u : (payload[7] > BLIND_KMAX ? BLIND_KMAX : payload[7]);
+        blind_lag   = (payload[8] == 1u) ? 1u : 2u;
+        blind_delay = be16r(payload + 9);
+        xil_printf("CTRL: blind W=%u filt=%u K=%u lag=%u delay=%u x64\r\n",
+                   (unsigned)blind_win, (unsigned)blind_filt, (unsigned)blind_k,
+                   (unsigned)blind_lag, (unsigned)blind_delay);
+        break;
+
+    case CMD_BLIND_START:
+        INJ_WR(INJ_CTRL, 0u);
+        INJ_WR(INJ_REPLAY_CTRL, 2u);
+        soak_mode = 0;
+        blind_set(1);
+        reg_write(REG_IRQ_CLEAR, 0xFFu);
+        blind_seq = 0; blind_ring_n = 0; blind_ring_i = 0; blind_have_pend = 0;
+        blind_mode = 1;
+        ddr_arm_if_src();
+        INJ_WR(INJ_REPLAY_CTRL, 1u);
+        xil_printf("CTRL: blind start\r\n");
+        break;
+
+    case CMD_STIM_START:
+        INJ_WR(INJ_CTRL, 0u);
+        INJ_WR(INJ_REPLAY_CTRL, 2u);
+        soak_mode = 0; blind_mode = 0;
+        blind_seq = 0; stim_irq_prev = 0; stim_ext = 1;
+        ddr_arm_if_src();
+        INJ_WR(INJ_REPLAY_CTRL, 1u);
+        xil_printf("CTRL: stimulus start (external host)\r\n");
+        break;
+
+    case CMD_BLIND_STOP:
+        INJ_WR(INJ_REPLAY_CTRL, 2u);
+        blind_mode = 0;
+        blind_set(0);
+        reg_write(REG_IRQ_CLEAR, 0xFFu);
+        xil_printf("CTRL: blind stop after %u blocks\r\n", (unsigned)blind_seq);
+        break;
+
     case CMD_LOOP_CONFIG:
         if (plen < 10u) return;
         INJ_WR(INJ_GAP_LEN, be32r(payload + 5));
@@ -1027,15 +1380,137 @@ static void handle_control_pkt(const u8 *payload, unsigned plen) {
         reg_write(REG_IRQ_CLEAR, 0xFFu);
         soak_seq = 0;
         soak_mode = 1;
+        ddr_arm_if_src();
         INJ_WR(INJ_REPLAY_CTRL, 1u);
         xil_printf("CTRL: loop soak start\r\n");
         break;
 
     case CMD_LOOP_STOP:
         INJ_WR(INJ_REPLAY_CTRL, 2u);
-        soak_mode = 0;
+        soak_mode = 0; stim_ext = 0;
         xil_printf("CTRL: loop soak stop after %u records\r\n", (unsigned)soak_seq);
         break;
+
+    case CMD_DDR_WRITE: {
+        u32 off, n, i;
+        volatile u32 *w;
+        if (plen < 11u) return;
+        off = be32r(payload + 5);
+        n = be16r(payload + 9);
+        if ((off & 3u) || n == 0u || n > DDR_MAX_WR || off + 2u*n > DDR_SIZE ||
+            plen < 11u + 2u*n) { send_ddr_ack(cmd, off, 1u); break; }
+        if (!(INJ_RD(INJ_DDR_STATUS) & 1u)) { send_ddr_ack(cmd, off, 2u); break; }
+        w = (volatile u32 *)(DDR_ADDR + off);
+        for (i = 0; i + 1u < n; i += 2u) {
+            const u8 *sp = payload + 11u + 2u*i;
+            *w++ = ((u32)sp[0] << 8) | sp[1] | ((u32)sp[2] << 24) | ((u32)sp[3] << 16);
+        }
+        if (i < n) {
+            const u8 *sp = payload + 11u + 2u*i;
+            *(volatile u16 *)w = (u16)(((u32)sp[0] << 8) | sp[1]);
+        }
+        send_ddr_ack(cmd, off, 0u);
+        break;
+    }
+
+    case CMD_DDR_CONFIG: {
+        u32 off, len, ring, fl;
+        if (plen < 18u) return;
+        off = be32r(payload + 5); len = be32r(payload + 9);
+        ring = be32r(payload + 13); fl = payload[17];
+        if ((off & 3u) || off >= DDR_SIZE) { send_ddr_ack(cmd, off, 1u); break; }
+        INJ_WR(INJ_REPLAY_CTRL, 2u);
+        INJ_WR(INJ_DDR_CTRL, 0u);
+        INJ_WR(INJ_DDR_BASE, DDR_ADDR + off);
+        INJ_WR(INJ_DDR_LENGTH, len);
+        INJ_WR(INJ_DDR_RING, ring);
+        INJ_WR(INJ_DDR_LIMIT, 0u);
+        INJ_WR(INJ_DDR_CTRL, fl & 0xDu);   /* SRC, STREAM, QUAD */
+        xil_printf("CTRL: DDR src=%u off=0x%08X len=%u ring=%u stream=%u\r\n",
+                   (unsigned)(fl & 1u), (unsigned)off, (unsigned)len,
+                   (unsigned)ring, (unsigned)((fl >> 2) & 1u));
+        send_ddr_ack(cmd, off, 0u);
+        break;
+    }
+
+    case CMD_DDR_READ: {
+        u32 off, n;
+        u8 *p;
+        if (plen < 11u) return;
+        off = be32r(payload + 5); n = be16r(payload + 9);
+        if (n == 0u || n > 1024u || off + n > DDR_SIZE) { send_ddr_ack(cmd, off, 1u); break; }
+        p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT, (u16)(12u + n));
+        be32w(p, MAGIC_DATA); p[4] = PKT_DDR_DATA; p[5] = 0;
+        be32w(p + 6, off); be16w(p + 10, (u16)n);
+        memcpy(p + 12, (const void *)(DDR_ADDR + off), n);
+        eth_send(TxBuf, (unsigned)(p - TxBuf + 12u + n));
+        break;
+    }
+
+    case CMD_OUT_ARM: {
+        if (plen < 11u) return;
+        INJ_WR(INJ_OUT_DELAY, be32r(payload + 5));
+        INJ_WR(INJ_OUT_LEN, be16r(payload + 9));
+        INJ_WR(INJ_OUT_CTRL, 0u);
+        if (plen >= 15u) {          /* [11..14] OUT_AT BE: trigger at that SAMPLE_COUNT */
+            INJ_WR(INJ_OUT_AT, be32r(payload + 11));
+            INJ_WR(INJ_OUT_CTRL, 3u);
+        } else
+            INJ_WR(INJ_OUT_CTRL, 1u);
+        /* AT mode acks with the current SAMPLE_COUNT so the host can tell
+         * whether the target was still in the future */
+        send_ddr_ack_st(cmd, be32r(payload + 5),
+                        (plen >= 15u) ? INJ_RD(INJ_SAMPLE_CNT) : INJ_RD(INJ_OUT_STATUS), 0u);
+        break;
+    }
+
+    case CMD_OUT_READ: {
+        u32 addr, n, i;
+        u8 *p;
+        if (plen < 9u) return;
+        addr = be16r(payload + 5); n = be16r(payload + 7);
+        if (n == 0u || n > 350u || addr + n > 16384u) { send_ddr_ack(cmd, addr, 1u); break; }
+        p = udp_build_hdr(HostMac, HostIp, UDP_SPORT, UDP_STATUS_PORT, (u16)(10u + 4u*n));
+        be32w(p, MAGIC_DATA); p[4] = PKT_OUT_DATA; p[5] = 0;
+        be16w(p + 6, (u16)addr); be16w(p + 8, (u16)n);
+        INJ_WR(INJ_OUT_ADDR, addr);
+        for (i = 0; i < n; ++i) {
+            u32 w = INJ_RD(INJ_OUT_DATA);
+            p[10u+4u*i] = (u8)w; p[11u+4u*i] = (u8)(w >> 8);
+            p[12u+4u*i] = (u8)(w >> 16); p[13u+4u*i] = (u8)(w >> 24);
+        }
+        eth_send(TxBuf, (unsigned)(p - TxBuf + 10u + 4u*n));
+        break;
+    }
+
+    case CMD_DDR_STATUS: {
+        u32 st = INJ_RD(INJ_DDR_STATUS), f = INJ_RD(INJ_DDR_FETCHED);
+        xil_printf("DDR: status=0x%08X fetched=%u\r\n", (unsigned)st, (unsigned)f);
+        send_ddr_ack_st(cmd, f, st, 0u);
+        break;
+    }
+
+    case CMD_TIMED_OPS: {
+        u8 n, i;
+        if (plen < 6u) return;
+        n = payload[5];
+        if (n == 0u || n > TW_MAX || plen < 6u + 7u * (unsigned)n) return;
+        {   /* all targets 0: run now, leave any pending timed batch alone */
+            static tw_op_t imm[TW_MAX];
+            u8 all0 = 1u;
+            for (i = 0; i < n; ++i) if (be32r(payload + 6u + 7u * i) != 0u) all0 = 0u;
+            tw_op_t *dst = all0 ? imm : tw;
+            if (!all0) { tw_n = 0; tw_i = 0; }
+            for (i = 0; i < n; ++i) {
+                const u8 *e = payload + 6u + 7u * i;
+                dst[i].target = be32r(e); dst[i].op = e[4]; dst[i].addr = (u8)(e[5] & 0x7Fu);
+                dst[i].data = e[6]; dst[i].actual = 0; dst[i].loop = 0; dst[i].rb = 0;
+            }
+            if (all0) { for (i = 0; i < n; ++i) tw_exec(&imm[i]); tw_send(imm, n); }
+            else      tw_n = n;
+        }
+        break;
+    }
 
     default:
         xil_printf("CTRL: unknown cmd %u\r\n", (unsigned)cmd);
@@ -1296,8 +1771,12 @@ int main(void) {
     while (1) {
         /* Poll the sticky training IRQ every pass. The CSR path is the same
          * internal SPI interface used by an external controller on silicon. */
-        if (soak_mode) soak_service();
-        else           service_training_irq();
+        tw_service();
+        if (stim_ext)       stim_irq_service();
+        else if (blind_mode) blind_service();
+        else if (soak_mode) soak_service();
+        else                service_training_irq();
+        tw_service();
 
 #if !MRC_BENCH_SELF_TRIGGER
         unsigned rlen = XEmacLite_Recv(&EmacInst, RxBuf);
@@ -1309,14 +1788,14 @@ int main(void) {
          * than relying on the coarse periodic-report cadence. */
         {
             u32 replay_stat = INJ_RD(INJ_REPLAY_STAT);
-            if ((replay_stat & 2u) && !(replay_stat_prev & 2u))
+            if ((replay_stat & 2u) && !(replay_stat_prev & 2u) && !blind_mode)
                 send_status_pkt();
             replay_stat_prev = replay_stat;
         }
 
         /* Send a status snapshot roughly every ~50k loop iterations */
         loop_cnt++;
-        if (!soak_mode && loop_cnt >= 50000u) {
+        if (!soak_mode && !blind_mode && loop_cnt >= 50000u) {
             loop_cnt = 0;
             send_status_pkt();
         }

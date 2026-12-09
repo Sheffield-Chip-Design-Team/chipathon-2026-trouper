@@ -860,24 +860,268 @@ lines passed the walking test 3/3. Results identical to D: every 3-line
 line 15/15, **`0F` 0/15**. Untried: SIO2, or all four SIO lines together
 (only three resistors on hand).
 
+**Random-line run after E: invalid, setup changed.** The Arty power-cycled
+(USB re-enumerated 19:46; it booted the flash demo) and was reprogrammed.
+300 random lines then passed 60.3%, with failures at 1–2-line rises (4.2% /
+8.8% hazard at rise=1/2 with no fall) that the quick tests never showed. The
+chip then dropped out of QPI mode mid-session: every read returned all `00`
+or all `88` until another reprogram. After re-init the reference and `03`
+read back, but `8F` failed again (`8F 8F FF FF…`), although it passed 15/15
+with SCK damped in runs B/D/E. Most likely the SCK resistor or wiring was
+disturbed with the power cycle. These numbers are not a measurement of the
+resistor configuration (`caps/2026-11-18/random_resistors.jsonl`,
+`quick_F_after_powercycle.jsonl`). Re-check wiring before repeating.
+**Root cause found:** the resistor and the CH1 probe had been placed on PSRAM
+pin 5 (SIO0), not pin 6 (SCLK). The CH1 trace matched SIO0 slot for slot
+(only 9/3 "edges" per read). The invalid run is renamed
+`random_resistors_INVALID_miswired.jsonl`. Rig note: the Arty
+power-cycled/re-enumerated on USB almost every time the breadboard was
+handled; check `ref` and reprogram after any handling.
+
+**Corrected: 100 Ω series on SCK (pin 6 wire) + CH1 probe on SCK, CH2 on
+CE#.** CH1 now shows 32 clean SCK edges per read. SCK peaks
++5.8–6.1 / −1.7 V, against +6.3–6.5 / −2.2 V with the probe and no
+resistor: a modest reduction at 60 MHz bandwidth, yet enough. Quick test:
+every 2- and 3-line case 15/15, `0F` 0/15, reference 3/3 (matches B/D/E).
+**300 random lines** (`stats_campaign.py … 300 0 41`,
+`random_sck100R.jsonl`), grouped by the largest simultaneous rise in each
+line:
+
+| Largest rise in the line | SCK damped (this run) | Undamped campaign (runs 1+2) |
+|---|---|---|
+| 2 lines | 88/88 (100%) | 1,041/1,046 (100%) |
+| 3 lines | **175/176 (99%)** | 1,162/2,057 (56%) |
+| 4 lines | 5/36 (14%) | 0/396 (0%) |
+| **All random lines** | **268/300 (89.3%)** | 2,204/3,500 (63.0%) |
+| Reference | 6/6 | 97/97 |
+
+Damping SCK takes random-data reads from 63% to 89%, and every remaining
+failure but one sits on a line with a 4-line simultaneous rise. About 12% of
+random lines contain one: a first nibble of `F` straight after the wait
+state is 1 in 16 on its own.
+
+**Is it the probe? Same 300 lines, same addresses (seed 41), CH1 removed from
+SCK, 100 Ω kept, CH2 still on CE#** (`random_sck100R_noprobe.jsonl`).
+The quick test was 15/15 on every 3-line case, `0F` 0/15, but the random
+run separates them:
+
+| Largest rise in the line | Undamped | 100 Ω only | 100 Ω + probe on SCK |
+|---|---|---|---|
+| 2 lines | 100% | 88/88 | 88/88 |
+| 3 lines | 56% | **150/176 (85%)** | 175/176 (99%) |
+| 4 lines | 0% | 1/36 | 5/36 |
+| **All random lines** | 63.0% | **79.7%** | 89.3% |
+
+The resistor does most of the work (3-line lines 56% → 85%), but the probe's
+~10–15 pF at the chip pin adds a real further improvement (85% → 99%). A
+series resistor at the source plus a small capacitance at the PSRAM pin
+(an RC low-pass that slows and damps the edge) beats the resistor alone.
+For the PCB: specify series termination on SCK and consider a footprint for
+a small shunt C at the PSRAM SCK pin, checked against tKHKL ≤ 1.5 ns. At
+n=15 per cell the quick test cannot tell 85% from 99%: use random-line
+runs to compare configurations.
+
+**Large electrolytic across the breadboard supply** (same 300 lines, seed
+41). The first run accidentally still had the CH1 probe on SCK
+(`random_sck100R_ecap_PLUS_PROBE.jsonl`). Rerun without the probe:
+`random_sck100R_ecap_noprobe.jsonl`.
+
+| Config | 3-line lines | 4-line lines | All random lines |
+|---|---|---|---|
+| 100 Ω | 150/176 | 1/36 | 79.7% |
+| 100 Ω + electrolytic | 158/176 | 1/36 | 82.3% |
+| 100 Ω + probe on SCK | 175/176 | 5/36 | 89.3% |
+| 100 Ω + probe + electrolytic | 176/176 | 7/36 | 90.3% |
+
+The electrolytic adds little or nothing (+8/176 on 3-line lines, within
+run-to-run variation). The probe's capacitance on SCK is what lifts 85% →
+99%, as expected for a bulk cap whose ESL/ESR make it ineffective at ns
+edges. The SCK edge shaping matters; bulk supply capacitance doesn't. (A
+100 nF ceramic at the PSRAM pins remains untested.) For the PCB: series
+termination on SCK, a footprint for a small shunt C at the PSRAM SCK pin
+(checked against tKHKL), and the datasheet's 1 µF + 100 nF at the PSRAM.
+
 Caveat: 100 Ω slows the SCK edge: check it against
 tKHKL ≤ 1.5 ns before treating it as a fix (22–33 Ω is the usual value).
 
-### Next steps (not done)
+### Refresh (tCEM) and page crossing: RTL audit + bench check (2026-11-21)
 
-0. Same-session control (no probe, no resistor) to confirm the 3-line
-   failures return; then try series R on the four SIO lines for the 4-line
-   abort; scope SCK edge rate with the 100 Ω in.
-1. Scope SIO3 at the PSRAM pin (short ground spring to PSRAM VSS) during a
-   failing read: floating lines should show slow droop and coupling spikes,
-   not a solid driven level. Then scope SCK at the chip during the same read
-   for a glitch at ~485 ns.
-2. Hardware fixes, in order: 22–33 Ω series resistors at the PSRAM SIO pins
-   (damps the chip's own output edges) and on SCK; 100 nF + 1 µF at the chip's
-   VDD/VSS; a shorter, doubled ground return (the +80 mV idle offset).
-3. Tapeout relevance: the same 4-line SSO from the PSRAM into the ASIC's
-   `PSRAM_SIO` pads on the AFE/system PCB should get series termination on
-   the board. Note under Open Risks #69.
+**Datasheet rules** (APS6404L Rev 2.3): refresh is self-managed but needs
+CE# raised after every read or write (§8.6; holding CE# low "will block
+internal refresh operations and cause memory failure"). **tCEM** (max CE#
+low) is **8 µs** for the standard grade (`-3SQR-SN` SOP-8, −40…85 °C) and
+4 µs for the extended `X` grade. **tCPH** is ≥ 18 ns CE# high between
+bursts. The page size is 1 KB. The default mode is linear burst, which may
+cross a page boundary **once per burst**, at ≤ 84 MHz; a Wrap-32 mode
+(toggle `0xC0`) forbids crossing.
+
+**RTL (`psram_buf_ctrl.v`):**
+- **Burst mode:** it never sends `0xC0`, so the chip stays in linear burst.
+- **CE# low per burst at 32 MHz:** capture write about 24 SCK (0.75 µs); SC
+  delay read 2 B about 18 + `RD_TRIM` SCK (≤ 1.03 µs at trim 15); replay
+  read and debug read 8 B about 30 + trim (≤ 1.41 µs). That is ≥ 2.8×
+  margin to the 4 µs extended limit.
+- **CE# high gap:** CE# goes high after every op, including the
+  `!qpi_busy` idle and abort paths. Write and read are back-to-back with one
+  31.25 ns CE#-high cycle (≥ 18 ns tCPH; not formally checked across all op
+  pairs).
+- **Bench-only exception:** `QPI_CLK_DIV = 4` stretches the 8 B read to
+  ~5.6 µs, past the extended limit (OK for standard grade). See #78.
+- **Page crossing:** production bursts never cross a page. Capture writes
+  are 8 B at 8-aligned `wr_ptr`; SC reads are 2 B at an aligned base with
+  lane offset {0,2,4,6}; the replay base is aligned (`back_bytes` is `<< 3`).
+  Only the debug port, with a firmware-chosen base, can cross.
+
+**Bench** (`tools/risk72_bench/page_cross.py`, 100 Ω on SCK, data with ≤ 2
+simultaneous rises): 8-byte debug lines straddling a 1 KB page boundary,
+at 4 locations × offsets 1–7. All three reads were exact (the crossing
+read and both aligned non-crossing reads): **28/28 vs 28/28 for non-page
+control boundaries**. A line at `0x7FFFFC` wraps cleanly past the top of
+the array into `0x000000`. Page crossing and array wrap behave as
+specified. Note: the first reference access right after a reprogram failed
+once, then passed 8/8.
+
+### Real IQ traffic vs the bench fault, and a shim (offline, 2026-11-21)
+
+`tools/risk72_bench/slot_transitions.py`. The measured
+`lora_20260621_092907_SF7-BW250-Pre8` capture goes through the 4-branch
+fan-out with independent 10 dB AWGN per branch (identical branch copies are
+unrealistic and repeat the first 2 bytes), the RTL ΣΔ/decimator models and
+`DCRemovalRTL`. Slots are packed as `psram_buf_ctrl` does
+(`{i0,q0,i1,q1,i2,q2,i3,q3}`, high nibble first, after the wait-state `0`).
+Per-burst failure is predicted from the measured per-transition hazards
+(runs 1+2 undamped; `random_sck100R_noprobe` for 100 Ω). Output:
+`caps/2026-11-18/slot_transitions_snr10.txt`.
+
+| Burst | Contains a 4-line rise | P(fail) raw, undamped / 100 Ω | P(fail) XOR `0101` | P(fail) searched permutation |
+|---|---|---|---|---|
+| SC delay read, 2 B per sample | 45% | **50% / 28%** | 2.1–2.6% | 1.0–2.4% |
+| Replay read, 8 B | 51% | **64% / 45%** | 6.6–12% | 4.8–11% |
+| Capture write, 8 B (read hazards assumed) | 51% | 64% / 45% | 6.6–12% | 4.8–11% |
+
+- **Small int8 values around zero are the worst case.** 44–47% of data
+  nibbles are `0`/`F` (two's-complement sign extension). 37% of bursts have
+  a 4-line rise on the **first** data nibble alone: a small negative `i0`
+  whose `F` follows the wait-state `0`.
+- **Consequence for #73:** on this bench, about 28–50% of the SC
+  delay-line samples would be corrupted. That alone plausibly explains why
+  the replay test never reaches `sc_lock` through real PSRAM. It is a
+  prediction from hazards; not yet shown on the bench.
+- **Shim:** a stateless XOR with `0101` on data nibbles only, both
+  directions, removes all 4-line rises from real traffic. It cuts predicted
+  SC-lane corruption to ~2.5% and 8 B bursts to ~7–12%. The searched
+  permutation is only marginally better and is fitted to this data, so XOR
+  `0101` is the recommended bench shim. Plain Gray code is worse (12% of
+  bursts still contain a 4-line rise).
+- **Caveats:** the 100 Ω hazards come from one 300-line run (the 0–2-rise
+  cells are weakly estimated, which is why some shimmed 100 Ω predictions
+  exceed the undamped ones). Write-side hazards are assumed equal to read
+  hazards. The shim hides, and does not fix, the electrical fault.
+
+### XOR-`0101` shim built and run: first `sc_lock` through real PSRAM, and a second failure mode (2026-11-21)
+
+`fpga_dsp_wrap.v` parameter `PSRAM_DATA_XOR` (env `PSRAM_DATA_XOR=5` in
+`create_project.tcl`; default 0 = unchanged). It XORs data nibbles only:
+output from nibble 8 of each CE# window, counted by SCK edges and registered
+on the same negedge as trouper_top's pad relaunch; input across the CE#-low /
+all-OE-low window. Image `arty_dsp_emul_risk72_shim5.bit` (+`.ltx`), WNS
++0.146 ns; 100 Ω on SCK. The ILA confirms command/address pass unchanged and
+a stored `0F…` line travels as `5 A 5 A…`, reading back exact.
+
+- **Quick test:** every line 15/15 **including `0F`** (first time). The
+  reference `A5…` now fails, as designed: its first data nibble `A` maps to
+  `F` straight after the wait `0`, the pair the shim relocates (data `A`
+  first, or `5→A`).
+- **300 random lines (seed 41): 88.0%.** 35 of 36 failures follow an on-bus
+  ≥ 3-line rise (31 at 4-line rises, 31/31 failing; 4 at 3-line rises, against
+  179 passing 3-line lines). Page crossing 27/28 (the single failure was an
+  aligned read crossing a 3-line rise created by the shim). `RD_TRIM` 0 is
+  still correct, ±1 nibble per step.
+- **#73 replay** (`run_replay_sweep.py`, 10 dB, flat, seeds 1–10, fresh
+  boot): **seeds 1 and 2 locked: `SC_DBG_FLAGS=0x0D`, `IRQ=0x01`,
+  `PACKET_STATUS=0x77`.** This is the first `sc_lock` through real PSRAM.
+  Seed 3 saw `PACKET_DONE`; seeds 4–10 saw no SC activity, with the packet
+  FSM idle (`0x30`).
+- **Second failure mode, not the SSO fault:** after the replay run, every
+  debug read returns `84 48 44 44…` / `84 40 44 44…` whatever is written.
+  It is the same signature as the one unexplained random-line failure
+  (trial 191, which recovered immediately). In the ILA, command and address
+  go out correctly, but in the data phase SIO0/SIO1 stay at 0 and only
+  SIO2/SIO3 move (`0 0 4 8` repeating): the chip is not returning data.
+  Unlike the earlier QPI-loss episodes, **an FPGA reprogram plus QE init
+  does not recover it.** Candidates: an intermittent or open SIO0/SIO1
+  breadboard contact, or the chip stuck in a mode the SPI-form init
+  (`0x66`/`0x99`/`0x35` on SIO0) cannot reset. That needs a PSRAM power cycle
+  or a QPI-form reset. Not yet discriminated.
+- **Recovery and recurrence (2026-11-21/22).** A full board power cycle
+  (no rewiring) recovers it: health 3/3. It then recurs every time, and
+  sooner each session: after packet 2, then after packet 3 (health 2/3),
+  then already at 2/3 before the first packet and 0/3 after packet 1, within
+  about a minute of power-up. Once stuck, a reprogram plus QE init never
+  recovers it.
+- **CE#-held-low ruled out (tCEM).** A bench-only CE#-low watchdog
+  (`RISK72_TRIG_CE_LONG=1`, trigger on CE# low ≥ 64 dsp_clk cycles = 2 µs;
+  image `arty_dsp_emul_risk72_shim5_celong.bit`;
+  `vivado/risk72_celong_capture.tcl`) was armed across both failing runs
+  (4 min and 6 min) and **never fired**. CE# was never held low ≥ 2 µs
+  while the chip broke. (Caveat: no positive control. Every legitimate op is
+  ≤ 45 cycles, so the 64-cycle threshold cannot be exercised without a code
+  change.) The first run's "TRIGGERED" message was a script bug: Vivado's
+  `wait_on_hw_ila` returns normally on timeout. Fixed by checking
+  `STATUS.CORE_STATUS`.
+- **Leading hypotheses now:** (a) the chip is degrading, after weeks of SCK
+  +6.5/−2.2 V and SIO ≥ 6 V/−1.6 V overstress, far past abs-max; (b) a
+  marginal contact that worsens with handling; (c) a traffic-triggered upset
+  that the SPI-form init cannot reset. Discriminators: a time-only test
+  (health every few seconds with the capture ring on vs off, no replay), and
+  a fresh APS6404L.
+
+### Datasheet constraints for the fixes (APS6404L Rev 2.3, §14.1–14.3)
+
+- **Decoupling (§14.3), required:** low-ESR **1 µF ceramic** on VDD, "as
+  close to VDD pin as possible" to minimise parasitic inductance; an optional
+  **0.1 µF** in parallel improves high-frequency transient response. A bulk
+  electrolytic is not a substitute, consistent with the no-effect result
+  above.
+- **Absolute maximum (§14.1):** any pin −0.4 V to VDD+0.4 V, with transient
+  overshoot to −0.5 V / VDD+0.5 V for ≤ 20 ns. At VDD = 3.4 V that is
+  3.9 V / −0.5 V. Measured SCK **+6.5 / −2.2 V** and SIO0 **≥6 / −1.6 V**
+  on every edge are far outside this. The bench chip has been
+  overstressed all along, and its long-term health is not guaranteed; a
+  fresh part should be used for any final characterisation.
+- **Load capacitance (§14.2):** CIN ≤ 6 pF per input, system **CL ≤ 15 pF**.
+  The probe fix (~10–15 pF plus the 6 pF pin) already exceeds 15 pF. Any SCK
+  shunt C on the PCB must stay small (≲ 5 pF beyond the pin and trace).
+  Source series termination matched to the trace (typically 22–47 Ω) is the
+  primary fix, and the edge must still meet tKHKL ≤ 1.5 ns.
+
+### Status and next steps (updated 2026-11-22)
+
+Done since the list was first written: the same-session control (`8F`
+returns to 3/15 undamped); SIO0 at the pin (mid-rail while undriven); SCK at
+the pin (32 clean edges, +6.5/−2.2 V ringing); 100 Ω on SCK; the XOR shim;
+the `/final` A/B; the tCEM watchdog.
+
+Still open, in priority order:
+1. **Fit a fresh APS6404L** (with 100 Ω on SCK from the start) and repeat the
+   shimmed replay for many packets (`run_replay_sweep.py`, seeds 1–20, health
+   check per seed). That decides whether the stuck-chip state is this chip's
+   overstress damage, and whether the first `sc_lock` result holds up.
+2. **Time-only test on the current chip:** power-cycle, then health every few
+   seconds for 2 min with the capture ring on and no replay; repeat with the
+   ring off. This separates a traffic-triggered upset from decay.
+3. **A QPI-form reset in the controller's init** (QPI `0x66`/`0x99` before the
+   SPI-form sequence). The current init cannot recover a chip left in QPI
+   mode across an ASIC reset without a PSRAM power cycle. That is a candidate
+   ASIC RTL change, to be raised as its own Open Risks entry after the
+   fresh-chip test.
+4. **The 4-line abort without the shim:** series resistors on all four SIO
+   lines at the PSRAM end (only three resistors were on hand); scope the SCK
+   edge rate with 100 Ω against tKHKL ≤ 1.5 ns.
+5. **Tapeout relevance** (unchanged): board series termination on SCK
+   (and probably SIO), a small shunt-C footprint at the PSRAM SCK pin, 1 µF +
+   100 nF at the PSRAM (#69, #83). `/final` needs the working-tree read-capture
+   fix in a new P&R (#72).
 
 ## Open items
 

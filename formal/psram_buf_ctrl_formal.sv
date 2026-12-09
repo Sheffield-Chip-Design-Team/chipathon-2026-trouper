@@ -37,6 +37,7 @@
 
 module psram_buf_ctrl_formal (
     input  wire        clk_32m,
+    input  wire        blind_en,
     input  wire        rst_n,
 
     input  wire        psram_en,
@@ -105,6 +106,13 @@ module psram_buf_ctrl_formal (
     // with `rst_n==1` can fire.
     // -----------------------------------------------------------------------
     initial assume (!rst_n);
+
+    // Packet-mode proof only: BLIND_EN (0x27[4]) held low. Blind mode
+    // deliberately breaks several properties below (replay entry without a
+    // margin wait, no buf_active); it has its own proof,
+    // psram_buf_ctrl_blind.sby / psram_buf_ctrl_blind_formal.sv.
+    always @(posedge clk_32m)
+        if (rst_n) m_packet_mode_only: assume (!blind_en);
 
     // -----------------------------------------------------------------------
     // Environment assumption: `psram_en` is a free primary input, but real

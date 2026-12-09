@@ -134,6 +134,55 @@ class Detector:
         return out
 
 
+def inband_snr(w, pre, bw, fs=500_000):
+    """(P_signal, in-band noise power, burst mask) of a detector window.
+
+    Noise is measured on the pre-roll through a long low-pass at bw/2 (LoRa SNR
+    is signal power over noise power in the channel bandwidth). The chirp is
+    constant-envelope and all in-band, so signal power is the burst's
+    full-band power minus the full-band noise power, the burst being where
+    the smoothed power is 6 dB over that noise.
+    """
+    from scipy.signal import firwin, lfilter
+    h = firwin(511, bw / 2, fs=fs)
+    nb = lfilter(h, 1.0, w)
+    q = slice(len(h), max(pre - 64, len(h) + 256))
+    pn_band = float(np.mean(np.abs(nb[q]) ** 2))
+    pn_full = float(np.mean(np.abs(w[q]) ** 2))
+    e = np.convolve(np.abs(w) ** 2, np.ones(256) / 256, "same")
+    mask = e > 4 * pn_full
+    mask[:pre] = False
+    if not mask.any():
+        return 0.0, pn_band, mask
+    return max(float(np.mean(np.abs(w[mask]) ** 2)) - pn_full, 0.0), pn_band, mask
+
+
+def add_awgn(w, pre, bw, target_db, rng, fs=500_000):
+    """Add white complex Gaussian noise so the in-band SNR becomes target_db.
+
+    Returns (noisy window, measured SNR before, SNR after (estimated), capped).
+    capped = target above the real SNR, window left as received.
+    """
+    ps, pn, _ = inband_snr(w, pre, bw, fs)
+    meas = 10 * np.log10(max(ps / pn, 1e-6)) if pn > 0 else float("inf")
+    need = ps / 10 ** (target_db / 10) - pn          # extra in-band noise power
+    if need <= 0:
+        return w, meas, meas, True
+    sigma2 = need * fs / bw                           # white over fs -> in-band = sigma2*bw/fs
+    n = rng.normal(scale=np.sqrt(sigma2 / 2), size=(len(w), 2))
+    return w + (n[:, 0] + 1j * n[:, 1]), meas, float(target_db), False
+
+
+def parse_snr(spec):
+    """'-10' | '-12,-10,-8' | '-15:-5:1' (start:stop:step, stop inclusive)."""
+    if spec is None:
+        return None
+    if ":" in spec:
+        a, b, c = (float(x) for x in spec.split(":"))
+        return list(np.round(np.arange(a, b + c / 2, c), 3))
+    return [float(x) for x in spec.split(",")]
+
+
 def to_int8(w, peak_target):
     peak = np.percentile(np.abs(w), 99.5)
     w = np.clip(w * (peak_target / peak), -127, 127)
@@ -191,6 +240,9 @@ def main():
     ap.add_argument("--gap", type=int, default=32768,
                     help="noise-only samples after the window so the packet times out inside the pass")
     ap.add_argument("--noise", type=int, default=0, help="injector noise scale added on top of real RF")
+    ap.add_argument("--snr", help="add calibrated AWGN to reach this in-band SNR (dB) before "
+                    "replay: '-10', '-12,-10,-8' or '-15:-5:1'; packets cycle through the list")
+    ap.add_argument("--seed", type=int, default=1, help="AWGN seed (per packet: seed + pkt)")
     ap.add_argument("--peak", type=float, default=64.0, help="int8 99.5th-percentile scaling target")
     ap.add_argument("--thr-db", type=float, default=10.0)
     ap.add_argument("--host", default="192.168.10.2")
@@ -198,6 +250,7 @@ def main():
     ap.add_argument("--save-iq", type=Path, help="directory to save each window as .npy")
     ap.add_argument("--csv", type=Path, default=Path("rf_to_fpga.csv"))
     a = ap.parse_args()
+    snr_list = parse_snr(a.snr)
     if a.window + a.preroll > MAX_SAMPLES:
         ap.error("window too large for the replay BRAM")
 
@@ -229,12 +282,20 @@ def main():
             if not started:
                 continue
             for onset, w, snr in det.feed(blk):
+                tgt, meas, eff, capped = "", "", "", ""
+                if snr_list:
+                    tgt = snr_list[len(rows) % len(snr_list)]
+                    w, meas, eff, capped = add_awgn(w, a.preroll, a.bw * 1e3, tgt,
+                                                    np.random.default_rng(a.seed + len(rows)))
+                    meas, eff = round(meas, 2), round(eff, 2)
                 iq = to_int8(w, a.peak)
                 recs = replay_one(sock, a.host, iq, a.gap, a.noise, len(rows) + 1, pass_s + 1.0)
                 lk = next((r for r in recs if r["irq"] & IRQ_CORR_LOCK), None)
                 tr = next((r for r in recs if r["irq"] & IRQ_TRAINING_DONE), None)
                 dn = next((r for r in recs if r["irq"] & IRQ_PACKET_DONE), None)
                 row = dict(pkt=len(rows), onset_s=round(onset / FS, 4), snr_db=round(snr, 1),
+                           snr_rf_inband_db=meas, snr_target_db=tgt, snr_replayed_db=eff,
+                           snr_capped=capped,
                            raw_rms=round(float(np.sqrt(np.mean(np.abs(w) ** 2))), 2),
                            lock=bool(lk), training_done=bool(tr), packet_done=bool(dn),
                            lock_minus_first_hit=(lk["sc_lock_snap"] - lk["sc_first_hit"]) if lk else "",
@@ -244,7 +305,9 @@ def main():
                 rows.append(row)
                 if a.save_iq:
                     np.save(a.save_iq / f"pkt{row['pkt']:04d}.npy", iq)
-                print(f"pkt {row['pkt']:4d}  t={row['onset_s']:7.2f}s  SNR~{row['snr_db']:5.1f} dB  "
+                snr_txt = (f"SNR~{row['snr_db']:5.1f} dB" if not snr_list else
+                           f"RF {meas:5.1f} -> {eff:6.1f} dB{' (capped)' if capped else ''}")
+                print(f"pkt {row['pkt']:4d}  t={row['onset_s']:7.2f}s  {snr_txt}  "
                       f"lock={'Y' if lk else 'N'}  N_ACC={row['n_acc']}  status=0x{row['packet_status'] or 0:02x}")
             if len(rows) >= a.packets:
                 break
@@ -261,6 +324,13 @@ def main():
         locks = sum(r["lock"] for r in rows)
         print(f"{len(rows)} packets detected, {locks} SC locks ({100 * locks / len(rows):.1f}%), "
               f"M={M} -> {a.csv}")
+        if snr_list:
+            print("SNR(dB)  locks/packets")
+            for t in snr_list:
+                rs = [r for r in rows if r["snr_target_db"] == t]
+                if rs:
+                    print(f"{t:7.1f}  {sum(r['lock'] for r in rs)}/{len(rs)}"
+                          f"{'  (some capped)' if any(r['snr_capped'] for r in rs) else ''}")
 
 
 if __name__ == "__main__":

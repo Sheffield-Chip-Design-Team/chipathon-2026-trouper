@@ -275,3 +275,13 @@ set_clock_groups -asynchronous -group [get_clocks ext_spi_sck]
 # build. Absent nets (RISK72_ILA=0, the normal build) make this a no-op.
 set_false_path -quiet -through [get_nets -quiet -hierarchical {*risk72_trace*}]
 set_false_path -quiet -through [get_nets -quiet -hierarchical {*risk72_trigger*}]
+
+# ---------------------------------------------------------------------------
+# Bench status LEDs (axi_inj_ctrl led[3:0]): LD4 heartbeat, LD5 test running
+# (replay/loop active), LD6 flash per replay/loop pass, LD7 sticky fault
+# (underrun / AXI error / rejected start; cleared by the next good start).
+set_property -dict {PACKAGE_PIN H5  IOSTANDARD LVCMOS33} [get_ports {led[0]}]
+set_property -dict {PACKAGE_PIN J5  IOSTANDARD LVCMOS33} [get_ports {led[1]}]
+set_property -dict {PACKAGE_PIN T9  IOSTANDARD LVCMOS33} [get_ports {led[2]}]
+set_property -dict {PACKAGE_PIN T10 IOSTANDARD LVCMOS33} [get_ports {led[3]}]
+set_false_path -to [get_ports {led[*]}]

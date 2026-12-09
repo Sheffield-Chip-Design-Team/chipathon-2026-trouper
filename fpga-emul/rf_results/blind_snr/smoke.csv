@@ -1,0 +1,2 @@
+sf,bw,channel,snr_db,packets,pay,host_ant0_ser,host_mrc_ser,single_sym,single_err,single_ser,single_per,single_pkts,single_lag,single_lag_agree,single_ddr_status,single_w_switch_phase,blind_sym,blind_err,blind_ser,blind_per,blind_pkts,blind_lag,blind_lag_agree,blind_ddr_status,blind_w_switch_phase,blind_straddle_sym,blind_straddle_err,blind_clean_sym,blind_clean_err
+7,250,awgn,10.0,8,16,0.0,0.0,128,0,0.0,0.0,8,254,1.0,1,,128,0,0.0,0.0,8,255,1.0,1,2058,10,0,118,0

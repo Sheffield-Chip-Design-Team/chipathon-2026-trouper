@@ -161,6 +161,8 @@ will wait forever.
 | `0x0B` | `PKT_TIMEOUT_SYMS` |
 | `0x0E` | `SC_HITS_REQ` |
 | `0x27` | `TACC_WINDOW_SYMS` |
+| `0x10`/`0x11` | `BRINGUP_CTRL` / `BRINGUP_AMPL` |
+| `0x18` | `ARRAY_SYNC_CTRL` |
 
 **Required sequence, at boot and for every later reconfiguration:**
 
@@ -183,6 +185,40 @@ mutually exclusive, which is what allows the 32 MHz timing constraints to treat
 these registers as quasi-static (Open Risks #43,
 `planning/mcp-config-settle-gate-design.md`). It is enforced in hardware, not a
 convention — the write is refused, not merely discouraged.
+
+## 0a. Register write timing rules (bench-measured 2026-12-08)
+
+Measured by fuzzing writes at nine packet phases on the Arty bench
+(`fpga-emul/tools/reg_fuzz.py`, results `fpga-emul/rf_results/reg_fuzz/summary.md`).
+No write hung the chip, and every one recovered by the next packet. The rules:
+
+| Register | Rule |
+|---|---|
+| §0 gated set | Write only under `RX_HOLD`; otherwise dropped and `CFG_WR_REJECTED` set. |
+| `DBG_CTRL0/1` `0x04`/`0x06`, `SC_FORCE_LOCK` `0x19` | Dropped while `PACKET_ACTIVE` (flagged `CFG_WR_REJECTED`). |
+| `REPLAY_DELAY` `0x77`/`0x78`, `REPLAY_BACKDATE` `0x7B`, `PSRAM_EN` `0x70[0]` | Dropped while `PACKET_ACTIVE` **with no flag**: read back to confirm. `REPLAY_DELAY` longer than the packet means the replay never starts and the packet is lost downstream. |
+| W shadow `0x30`–`0x3F` | Dropped from commit until packet end (`W_WR_REJECTED`). Write W only after `TRAINING_DONE`, then commit once. A stray `W_COMMIT` any time from just before the preamble up to `TRAINING_DONE` locks out that packet's real weights. |
+| `RX_HOLD` `0x1A` | Never assert while receiving: before training it loses the packet. Any pulse re-anchors the SC symbol grid (benign, ≤ 1 symbol). |
+| `QSPI_OWNER` `0x70[3]`, `PSRAM_RD_TRIM` `0x7A` | Not gated. Mid-packet they destroy that packet's output; before lock they prevent lock. Bring-up only, with `RX_HOLD` set. |
+| `PSRAM_DBG_CTRL` `0x75` triggers | Not gated before lock: a debug access during the preamble delays lock by one symbol. Use only with `RX_HOLD` set. |
+| `SC_FORCE_LOCK` `0x19` | In the gap it starts a fake packet that can overlap the next preamble. Bring-up only. |
+| `TACC_NOISE_TRIG` `0x1F` | Rejected while training/active (`NOISE_TRIG_REJECTED`). Trigger only between packets. |
+| `SC_THR` `0x0C`/`0x0D`, `COMB_CFG`, `MIMO_CTRL` | Not gated. A new `SC_THR` applies from the next evaluation, so change it between packets. |
+
+## 0b. PKT_TIMEOUT_SYMS per SF (Open Risks #14, bench-checked 2026-12-08)
+
+The reset value (80) truncates SF7 payloads above ~26 B: the packet ends T symbols after `timing_ref` while the replay trails by ~9·M + 1516 samples, so a packet fits only if preamble + 4.25 + payload symbols + 9 + 1516/M ≤ T. Firmware must write `PKT_TIMEOUT_SYMS` with `SF_CFG`, using `asic_pkt_timeout_syms()` (`firmware/picorv32/asic_regs.h`):
+
+| SF | BW125 | BW250 |
+|---|---|---|
+| 7 | 255 (≤152 B) | 255 (≤148 B) |
+| 8 | 255 (≤174 B) | 255 (≤174 B) |
+| 9 | 180 | 255 |
+| 10 | 100 | 255 |
+| 11 | 110 | 250 |
+| 12 | 100 | 235 |
+
+Values cover the LoRaWAN EU868 max PHY payload (preamble 8, CR 4/5, CRC) with ~3 symbols margin, except SF7/SF8 where the 8-bit cap limits payloads to the sizes shown. Larger T lengthens the post-packet window in which no new packet can lock, so a deployment with known short payloads should size T down. Bench: synthetic SF7/BW250, SF7/BW125 and SF8/BW250 cut within ~1 symbol of the formula (conservative), and the 148/152/174 B limits pass at T=255; real Heltec SF7/BW250 packets (24/32/64 B) behaved as predicted at T=80 and T=255 (18/18). SF9–12 rows are formula-only.
 
 ## 1. Minimal Bring-Up Firmware
 
@@ -259,6 +295,17 @@ fixed-point tolerance
 - late-commit behavior is observable via `W_PENDING` / `W_MISSED_PACKET`
 - fallback behavior on missed commit is defined and demonstrated
 - the team can quantify the miss rate under expected operating conditions
+
+## 3a. Blind block combining host loop (`BLIND_EN`, branch `feat/blind-combine`)
+
+Bench-validated 2026-12-09 (`fpga-emul/TODO.md`, `fpga-emul/sw/main.c` `blind_service`):
+
+1. Under `RX_HOLD`, write `REPLAY_DELAY` (0x77/0x78, units of 64 samples, a whole number of (W+1)-symbol periods) **before** setting `0x27[4]` — the offset is latched on entry.
+2. On each `TRAINING_DONE` IRQ, read `N_ACC` + Z (0x40–0x6F) inside the 1-symbol gap (`TRAINING_STATUS[0]` is 1 only during the gap), then clear the IRQ.
+3. Delay = 2 periods (pipelined): write the previous block's W first in the gap, compute the new W off-gap. Delay = 1 period requires read + compute + write in the gap (met on a 100 MHz MicroBlaze at SF7/BW250 with 113 samples spare; not assumed for an RPi).
+4. W = principal eigenvector of the sum of the last K = 4 blocks' Z, **noise-whitened** — the same SNR weighting as §3 item 4 / `planning/noise-weighted-mrc-2026-07.md` (`NW_MODE_SNRW`), but σ² comes from the block stream instead of `TACC_NOISE_TRIG` windows: per-antenna floor d_k = min of Z_kk over the last 64 good blocks (not the gated EMA: in blind mode its gate admits signal blocks, σ² runs high and the `compute_eigvec_snrw_fw` pedestal over-subtracts); eigenvector u of D^−1/2·S·D^−1/2 by power iteration on (that − min diag·I); W = conj(D^−1/2·u). Without whitening a 1–3 dB front-end noise spread makes blind combining worse than one antenna; K = 8 leaves a ~2–6 % SER floor on back-to-back packets (bench, Rayleigh SF7, RPi host). Unshifted 8-iteration power iteration loses ~5 dB at low SNR.
+5. Drop a block from the sum if `TRAINING_STATUS[0]` read after Z is 0 (read missed the gap) or `N_ACC` is not the full-block value.
+5. Write W to 0x30–0x3F; no `W_COMMIT`.
 
 ## 4. TX Preparation / Restore — **OUT OF SCOPE**
 

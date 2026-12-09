@@ -36,7 +36,7 @@ module tb_training_acc_equiv;
         .clk(clk),.rst_n(rst_n),.iq_valid(iq_valid),
         .raw_i0(ri0),.raw_i1(ri1),.raw_i2(ri2),.raw_i3(ri3),
         .raw_q0(rq0),.raw_q1(rq1),.raw_q2(rq2),.raw_q3(rq3),
-        .sc_lock(sc_lock),.timing_ref(timing_ref),.sf(sf),.sample_shift(sample_shift),.noise_trig(1'b0),
+        .sc_lock(sc_lock),.timing_ref(timing_ref),.sf(sf),.sample_shift(sample_shift),.noise_trig(1'b0),.blk_mode(1'b0),.filt_en(1'b0),
         .Zpair_i0(nZpi0),.Zpair_q0(nZpq0),.Zpair_i1(nZpi1),.Zpair_q1(nZpq1),
         .Zpair_i2(nZpi2),.Zpair_q2(nZpq2),.Zpair_i3(nZpi3),.Zpair_q3(nZpq3),
         .Zpair_i4(nZpi4),.Zpair_q4(nZpq4),.Zpair_i5(nZpi5),.Zpair_q5(nZpq5),
