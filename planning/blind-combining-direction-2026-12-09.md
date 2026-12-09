@@ -146,6 +146,8 @@ Implemented as a mode beside the SC-gated flow; `BLIND_EN=0` (reset) is the exis
 
 **Unequal noise + dense traffic (2026-12-09, bench, RPi host, SF7/BW250 Rayleigh, SER):** a 0/2/4/6 dB front-end noise spread breaks the plain eigenvector (−10 dB: 0.73 vs one antenna 0.30); per-antenna noise whitening — the existing packet-mode SNR weighting (`noise-weighted-mrc-2026-07.md`), not yet carried into the blind path; σ² here = min Z_kk over 64 blocks — + K = 4 restores it (0.055, genie 0.020). Back-to-back packets (5-symbol gaps): K = 8 0.12 → K = 4 whitened 0.030 at −10 dB. Host loop changed accordingly (Firmware Spec §3a).
 
+**Overlapping packets (2026-12-09, host emulation, SF7/BW250 Rayleigh, whitened K=4, SER; `fpga-emul/rf_results/blind_snr/host_interference.txt`):** one combiner output → one W per block, so blind steers to the strongest source. Same SF, −6 dB SNR: the stronger packet always beats one antenna (interferer 3 dB weaker: 0.097 vs 0.295); the weaker is no better than one antenna and worse once ≥6 dB down (0.686 vs 0.573), while genie MMSE gets 0.027. Equal power: both ~0.2 (genie 0.005). A stronger different-SF neighbour (SF8 on SF7) is the worst case: +6/+10 dB → 0.384/0.631 vs one antenna 0.327/0.405 (genie 0.000) — blind gives up the SF orthogonality margin to a transmitter the SX1302 is not even decoding on this SF. Claim gains for the strongest in-band transmitter only.
+
 ## 6. Open questions
 
 1. **Frame length vs SNR at SF11/12.** The PSRAM holds about 1M samples (2 s) for 4 branches. A 64-symbol frame at SF12/BW125 is about 1M samples, so SF12 is limited to roughly 16–32-symbol frames.

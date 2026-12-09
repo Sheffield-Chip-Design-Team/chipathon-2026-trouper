@@ -20,7 +20,7 @@ Per block IRQ (the same loop as sw/main.c blind_service):
   lag 1: read Z, compute, write W, all in the gap;
 then TRAINING_STATUS (0x20) bit 0, which is 1 only during the gap: 0 means
 the deadline was missed. W = principal eigenvector of the sum of the last K
-blocks' Z by power iteration on Z - min(diag)*I (or exact eigh), written to
+blocks' Z (default K=4, noise-whitened: wshift8) by power iteration on Z - min(diag)*I, written to
 0x30-0x3F as conj, Q1.15, no W_COMMIT.
 
 On the PC, while this runs: tools/blind_snr_sweep.py --ext-host (same
@@ -165,10 +165,10 @@ def main():
     ap.add_argument("--sf", type=int, default=7)
     ap.add_argument("--bw", type=int, choices=(125, 250), default=250)
     ap.add_argument("--win", type=int, default=8)
-    ap.add_argument("--k", type=int, default=8)
+    ap.add_argument("--k", type=int, default=4)
     ap.add_argument("--lag", type=int, choices=(1, 2), default=2)
     ap.add_argument("--no-filt", action="store_true")
-    ap.add_argument("--method", default="shift8",
+    ap.add_argument("--method", default="wshift8",
                     help="shift<n> (firmware-equivalent), eigh, or w<method> (noise-whitened, e.g. wshift8)")
     ap.add_argument("--nf-blocks", type=int, default=64, help="noise-floor min window (blocks), w* methods")
     ap.add_argument("--spi-hz", type=float, default=8e6)

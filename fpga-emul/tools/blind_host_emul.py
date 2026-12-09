@@ -117,13 +117,17 @@ def run(st, a, method, phase, win="causal"):
             w = weights(S, base, None if dtrk is None else dtrk[m])
         seg = (phase + m * P - P + a.delta + np.arange(P)) % T           # switch to switch
         y[seg] = x[seg] @ w
-    n = e = 0
-    for inf in st["info"]:
-        s0 = inf["pay_start"] - LEAD
-        f = demod(y[s0:s0 + LEAD + a.pay * M + 512], st["s"][s0:s0 + LEAD + a.pay * M + 512],
-                  0, a.pay, M, st["N"], a.bw)
-        n += len(f); e += sum(f)
-    return e / max(1, n)
+    out = []
+    for key, sig in (("info", "s"), ("info2", "s2")):
+        if not st.get(key) or (key == "info2" and st[key][0]["sf"] != a.sf):
+            out.append(None); continue
+        n = e = 0
+        for inf in st[key]:
+            idx = (inf["pay_start"] - LEAD + np.arange(LEAD + a.pay * M + 512)) % T
+            f = demod(y[idx], st[sig][idx], 0, a.pay, M, st["N"], a.bw)
+            n += len(f); e += sum(f)
+        out.append(e / max(1, n))
+    return out if a.int_db is not None else out[0]
 
 
 def main():
@@ -145,22 +149,37 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--noise-db", default="0,0,0,0", help="per-antenna noise offsets dB (SNR = 0 dB antenna)")
     ap.add_argument("--nf-blocks", type=int, default=64, help="noise-floor min window (blocks)")
+    ap.add_argument("--int-db", type=float, default=None, help="overlapping interferer power rel. wanted (dB)")
+    ap.add_argument("--int-sf", type=int, default=None, help="interferer SF (default = --sf)")
     ap.add_argument("--ema-gate", type=float, default=1.25, help="ema estimator: update only if all Z_kk < gate x est")
     a = ap.parse_args()
     M = (1 << a.sf) * (FS // (a.bw * 1000))
     meths = [("causal", m) for m in a.methods.split(",") if m] + \
             [(w, "eigh") for w in a.windows.split(",") if w and w != "causal"]
-    print(f"{'SNR':>5} " + " ".join(f"{(m if w == 'causal' else w):>8}" for w, m in meths) + "   ant0  genieMRC")
+    print(f"{'SNR':>5} " + ("       " if a.int_db is not None else "")
+          + " ".join(f"{(m if w == 'causal' else w):>8}" for w, m in meths) + "   ant0  genieMRC"
+          + ("  genieMMSE" if a.int_db is not None else ""))
     for i, snr in enumerate(float(v) for v in a.snrs.split(",")):
         rng = np.random.default_rng(a.seed * 1000 + i)        # same streams as the board sweep
         st = make_stream(a.sf, a.bw, a.packets, snr, a.channel, a.pre, a.pay, a.spacing, 16.0, rng,
-                         P=(a.win + 1) * M, noise_db=[float(v) for v in a.noise_db.split(",")])
+                         P=(a.win + 1) * M, noise_db=[float(v) for v in a.noise_db.split(",")],
+                         int_db=a.int_db, int_sf=a.int_sf)
         phase = int(rng.integers(0, (a.win + 1) * M))
         from blind_snr_sweep import host_refs
         hr = host_refs(st, a.pay, a.bw)
         r = [run(st, a, m, phase, w) for w, m in meths]
-        print(f"{snr:+5.0f} " + " ".join(f"{v:8.3f}" for v in r)
-              + f"  {hr['ant0'][1] / hr['ant0'][0]:.3f}  {hr['mrc'][1] / hr['mrc'][0]:.3f}", flush=True)
+        if a.int_db is None:
+            print(f"{snr:+5.0f} " + " ".join(f"{v:8.3f}" for v in r)
+                  + f"  {hr['ant0'][1] / hr['ant0'][0]:.3f}  {hr['mrc'][1] / hr['mrc'][0]:.3f}", flush=True)
+        else:
+            f = lambda d, k: d[k][1] / max(1, d[k][0])
+            line = f"{snr:+5.0f} wanted " + " ".join(f"{v[0]:8.3f}" for v in r) + \
+                f"  {f(hr, 'ant0'):.3f}  {f(hr, 'mrc'):.3f}  {f(hr, 'mmse'):.3f}"
+            if r[0][1] is not None:
+                hi = host_refs(st, a.pay, a.bw, "interferer")
+                line += f"\n{'':5} interf " + " ".join(f"{v[1]:8.3f}" for v in r) + \
+                    f"  {f(hi, 'ant0'):.3f}  {f(hi, 'mrc'):.3f}  {f(hi, 'mmse'):.3f}"
+            print(line, flush=True)
 
 
 if __name__ == "__main__":

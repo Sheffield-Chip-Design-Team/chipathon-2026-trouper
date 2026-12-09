@@ -46,8 +46,13 @@ OUT_LEAD = 768        # capture opens this many samples before the payload (+ la
                       # i.e. 256 before the reference, so align() finds lag ~256 >= 0
 
 
-def make_stream(sf, bw, n_pkt, snr_db, channel, pre, pay, spacing, rms, rng, P=2, noise_db=(0, 0, 0, 0)):
-    """noise_db: per-antenna noise power offsets (dB); snr_db is the SNR of a 0 dB antenna."""
+def make_stream(sf, bw, n_pkt, snr_db, channel, pre, pay, spacing, rms, rng, P=2, noise_db=(0, 0, 0, 0),
+                int_db=None, int_sf=None, int_seed=7):
+    """noise_db: per-antenna noise power offsets (dB); snr_db is the SNR of a 0 dB antenna.
+    int_db: if set, every packet gets an overlapping interferer from another
+    transmitter (own channel, power int_db relative to the wanted packet, SF
+    int_sf or sf, random start overlapping the wanted packet). Interferer draws
+    use their own RNG, so the wanted packets/noise match the int_db=None stream."""
     os_ = FS // (bw * 1000)
     M, N = (1 << sf) * os_, 1 << sf
     pkts = [packet(sf, bw, pre, pay, rng) for _ in range(n_pkt)]
@@ -71,12 +76,31 @@ def make_stream(sf, bw, n_pkt, snr_db, channel, pre, pay, spacing, rms, rng, P=2
         s[st:st + plen] = p
         x[:, st:st + plen] += A * h[j][:, None] * p[None, :]
         info.append(dict(start=st, pay_start=st + int(round((pre + 4.25) * M)), sym=[int(v) for v in sym]))
+    s2, h2, info2 = np.zeros(T, complex), np.zeros((n_pkt, 4), complex), []
+    if int_db is not None:
+        irng = np.random.default_rng(int_seed * 7919 + n_pkt)
+        isf = int_sf or sf
+        ai = A * 10 ** (int_db / 20)
+        Mi = (1 << isf) * os_
+        for j in range(n_pkt):
+            p2, sym2 = packet(isf, bw, pre, pay, irng)
+            st0 = info[j]["start"] + int(irng.integers(-len(p2) // 2, plen // 2))
+            idx = (st0 + np.arange(len(p2))) % T
+            if channel == "awgn":
+                h2[j] = np.exp(2j * np.pi * irng.random(4))
+            else:
+                h2[j] = (irng.normal(size=4) + 1j * irng.normal(size=4)) / np.sqrt(2)
+            x[:, idx] += ai * h2[j][:, None] * p2[None, :]
+            s2[idx] += ai * p2
+            info2.append(dict(start=st0 % T, pay_start=(st0 + int(round((pre + 4.25) * Mi))) % T,
+                              sym=[int(v) for v in sym2], sf=isf))
     nscale = 10 ** (np.asarray(noise_db, float) / 10)          # per-antenna noise power factor
     x += np.sqrt(A * A * nvar * nscale / 2)[:, None] * (rng.normal(size=(4, T)) + 1j * rng.normal(size=(4, T)))
     q = np.stack([np.clip(np.rint(x.real), -127, 127), np.clip(np.rint(x.imag), -127, 127)], -1).astype(np.int8)
     clip = float(np.mean(np.abs(np.concatenate([x.real.ravel(), x.imag.ravel()])) > 127))
     iq4 = np.ascontiguousarray(q.transpose(1, 0, 2))   # (T, 4, 2): antenna-interleaved
-    return dict(iq4=iq4, s=A * s, h=h, info=info, T=T, M=M, N=N, A=A, clip=clip, nscale=nscale)
+    return dict(iq4=iq4, s=A * s, h=h, info=info, T=T, M=M, N=N, A=A, clip=clip, nscale=nscale,
+                s2=s2, h2=h2, info2=info2, nvar=nvar, int_db=int_db)
 
 
 def demod(y_out, ref, lag, n_sym, M, N, bw):
@@ -160,19 +184,30 @@ def capture_all(sock, host, st, lat, n_sym, bw, warm_passes, log):
     return out, lag0, float(np.mean(np.array(lags) == lag0))
 
 
-def host_refs(st, n_sym, bw):
-    """antenna 0 alone and genie MRC on the int8 streams (no chip)."""
+def host_refs(st, n_sym, bw, which="wanted"):
+    """antenna 0 alone, genie MRC (conj(h)/sigma^2) and, with an interferer,
+    genie MMSE (conj(R^-1 h), R = noise + interferer covariance) on the int8
+    streams (no chip). which="interferer" scores the interferer packets (same SF)."""
     x = st["iq4"][..., 0].astype(float) + 1j * st["iq4"][..., 1]
-    M, N = st["M"], st["N"]
-    r = dict(ant0=[0, 0], mrc=[0, 0])
-    for j, inf in enumerate(st["info"]):
-        a = inf["pay_start"] - LEAD
-        b = a + LEAD + n_sym * M + 512
-        ref = st["s"][a:b]
-        wopt = np.conj(st["h"][j]) / st.get("nscale", np.ones(4))   # MRC: conj(h) / sigma^2
-        for name, y in (("ant0", x[a:b, 0]), ("mrc", x[a:b] @ wopt)):
-            f = demod(y, ref, 0, n_sym, M, N, bw)
+    M, N, T = st["M"], st["N"], st["T"]
+    ns = st.get("nscale", np.ones(4))
+    r = dict(ant0=[0, 0], mrc=[0, 0], mmse=[0, 0])
+    mine, other = (("s", "h", "info"), ("s2", "h2")) if which == "wanted" else (("s2", "h2", "info2"), ("s", "h"))
+    for j, inf in enumerate(st[mine[2]]):
+        idx = (inf["pay_start"] - LEAD + np.arange(LEAD + n_sym * M + 512)) % T
+        ref = st[mine[0]][idx]
+        h, hi = st[mine[1]][j], st[other[1]][j]
+        Rn = np.diag(ns * st["A"] ** 2 * st.get("nvar", 1.0))
+        if st.get("int_db") is not None:
+            pi_ = st["A"] ** 2 * 10 ** ((st["int_db"] if which == "wanted" else -st["int_db"]) / 10)
+            R = Rn + pi_ * np.outer(hi, np.conj(hi))
+        else:
+            R = Rn
+        for name, w in (("mrc", np.conj(h) / ns), ("mmse", np.conj(np.linalg.solve(R, h)))):
+            f = demod(x[idx] @ w, ref, 0, n_sym, M, N, bw)
             r[name][0] += len(f); r[name][1] += sum(f)
+        f = demod(x[idx, 0], ref, 0, n_sym, M, N, bw)
+        r["ant0"][0] += len(f); r["ant0"][1] += sum(f)
     return r
 
 
@@ -245,7 +280,7 @@ def main():
     ap.add_argument("--spacing", type=int, default=80, help="idle symbols between packets")
     ap.add_argument("--rms", type=float, default=16.0, help="per-branch int8 rms")
     ap.add_argument("--win", type=int, default=8)
-    ap.add_argument("--k", type=int, default=8)
+    ap.add_argument("--k", type=int, default=4)
     ap.add_argument("--lag", type=int, choices=(1, 2), default=2)
     ap.add_argument("--modes", default="single,blind")
     ap.add_argument("--ext-host", action="store_true",

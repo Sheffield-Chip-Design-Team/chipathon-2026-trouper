@@ -586,3 +586,7 @@ MOSI/MISO to the ChipKit SPI header, GPIO25 (pin 22) <- R11 IRQ, GND).
   within ~0.1 dB). Bit-accurate eigvec_fw.compute_eigvec_snrw_fw matches float with the min
   estimate; with EMA it degrades (equal noise, 5-sym spacing, -12 dB: 0.127 vs 0.058) --
   the 1.25x gate admits signal blocks, sigma2 runs high, pedestal over-subtracts. Use min.
+- Interference (host emul, host_interference.txt): blind steers to the strongest source.
+  Weaker same-SF packet <= one antenna (worse when >=6 dB down); a stronger different-SF
+  neighbour (SF8 +6/+10 dB on SF7) makes blind worse than one antenna (0.38/0.63 vs
+  0.33/0.41). Bench confirmation not yet run.
