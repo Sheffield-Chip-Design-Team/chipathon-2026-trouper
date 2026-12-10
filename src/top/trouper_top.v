@@ -271,13 +271,19 @@ module trouper_top #(
     // 463/400) with its repair diodes behind a Metal3 hop, so DRT repair
     // could not fix it.  A buf_4 (input gate 2.204 um^2, 3.6x) is pinned next
     // to each SIO pad by MANUAL_GLOBAL_PLACEMENTS (trouper_top.json), so the
-    // long trunk always terminates on the larger gate.  Explicit instance
-    // names (no generate) so the placement keys are bracket-free.  ASIC build
+    // long trunk always terminates on the larger gate.  Cells instantiated
+    // directly in this module (no wrapper, no generate) so the flattened
+    // names are plain `u_sio_antN`: a wrapper gave escaped dotted names
+    // (`\u_sio_ant0.antsplit`) that crash iverilog SDF annotation (job 9817).  ASIC build
     // only (TROUPER_ASIC_CELLS); sims/FPGA/formal see a plain wire.
-    trouper_ant_buf u_sio_ant0 (.a(psram_sio_out_c[0]), .z(psram_sio_out_b[0]));
-    trouper_ant_buf u_sio_ant1 (.a(psram_sio_out_c[1]), .z(psram_sio_out_b[1]));
-    trouper_ant_buf u_sio_ant2 (.a(psram_sio_out_c[2]), .z(psram_sio_out_b[2]));
-    trouper_ant_buf u_sio_ant3 (.a(psram_sio_out_c[3]), .z(psram_sio_out_b[3]));
+`ifdef TROUPER_ASIC_CELLS
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant0 (.I(psram_sio_out_c[0]), .Z(psram_sio_out_b[0]));
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant1 (.I(psram_sio_out_c[1]), .Z(psram_sio_out_b[1]));
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant2 (.I(psram_sio_out_c[2]), .Z(psram_sio_out_b[2]));
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant3 (.I(psram_sio_out_c[3]), .Z(psram_sio_out_b[3]));
+`else
+    assign psram_sio_out_b = psram_sio_out_c;
+`endif
 
     assign {PSRAM_SIO_3_OUT, PSRAM_SIO_2_OUT,
             PSRAM_SIO_1_OUT, PSRAM_SIO_0_OUT} = psram_sio_out_q;
@@ -1760,12 +1766,3 @@ endmodule
 `default_nettype wire
 
 `endif
-
-// Pad-side antenna buffer (see u_sio_ant*): large input gate on the long net.
-module trouper_ant_buf (input wire a, output wire z);
-`ifdef TROUPER_ASIC_CELLS
-    gf180mcu_fd_sc_mcu7t5v0__buf_4 antsplit (.I(a), .Z(z));
-`else
-    assign z = a;
-`endif
-endmodule
