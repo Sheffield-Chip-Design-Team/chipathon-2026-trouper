@@ -122,7 +122,7 @@ frozen `Z`/`Zdiag` bulk read is a single transaction (rule 5), unaffected.
 | `0x0A` | `BW_CFG` | R/W | `0x00` | ΣΔ Decimator | [0] `bw_sel` LoRa bandwidth (0 = 250 kHz, 1 = 125 kHz); [7:1] reserved; write gated by `RX_HOLD` + `!PACKET_ACTIVE` |
 | `0x0B` | `PKT_TIMEOUT_SYMS` | R/W | `0x50` | Packet Control FSM | Payload-phase timeout in LoRa symbols (not a global packet watchdog — see 0x0B detail) |
 | `0x0C` | `SC_THR_HI` | R/W | `0x01` | Schmidl-Cox | Detection threshold [15:8]. RTL consumes bits [11:0] only — values ≥ `0x1000` are unsupported. |
-| `0x0D` | `SC_THR_LO` | R/W | `0xCC` | Schmidl-Cox | Detection threshold [7:0] |
+| `0x0D` | `SC_THR_LO` | R/W | `0x00` | Schmidl-Cox | Detection threshold [7:0] |
 | `0x0E` | `SC_HITS_REQ` | R/W | `0x02` | Schmidl-Cox | Locks after encoded value + 1 hits. Values 1–3 are normal operation (2–4 hits); 0 is diagnostic-only one-hit mode. |
 | `0x0F` | `COMB_CFG` | R/W | `0x10` | MRC Combiner / Re-mod | [2:0] `COMB_POST_GAIN_SHIFT`; [5:4] `REMOD_BACKOFF_SHIFT` (reset 1); [3], [7:6] reserved |
 | **Bring-up source** (`0x10`–`0x11`) | | | | | |
@@ -133,7 +133,7 @@ frozen `Z`/`Zdiag` bulk read is a single transaction (rule 5), unaffected.
 | `0x18` | `ARRAY_SYNC_CTRL` | R/W | `0x00` | Array acquisition sync | [0] `ARRAY_SYNC_EN`: arm the shared `ARRAY_ACQ_N` link. **Resets to 0** — the pin is inert in both directions until firmware opts in, so an unused/unpopulated pad cannot start the receiver. [7:1] reserved. Gated: write ignored unless `RX_HOLD=1` and `PACKET_ACTIVE=0`. See `planning/array-acquisition-sync.md` |
 | `0x19` | `SC_FORCE_LOCK` | W | `0x00` | Schmidl-Cox | [0] W1P: manually assert `sc_lock`, bypassing the correlator's hit-count logic. Write ignored while `PACKET_ACTIVE` (same gate as `SF_CFG`/`BW_CFG`/`SC_ANT_SEL`) |
 | `0x1A` | `RX_HOLD` | R/W | `0x01` | Schmidl-Cox / config interlock | [0] `RX_HOLD` (level): 1 = SC detector held disabled (ORed into `sc_clr`) and the gated config registers are writable; 0 = detector may lock and those writes are refused. **Set out of reset — firmware must configure, then clear it to receive.** [1] `CFG_WR_REJECTED` RO sticky, W1C: a gated config write was dropped |
-| `0x1B` | `SC_ANT_SEL` | R/W | `0x00` | Schmidl-Cox | [1:0] `sc_ant_sel` SC correlator source antenna (0-3); [7:2] reserved; write gated by `RX_HOLD` + `!PACKET_ACTIVE` |
+| `0x1B` | `SC_ANT_SEL` | R/W | `0x00` | Schmidl-Cox | [1:0] `sc_ant_sel` SC correlator source antenna (0-3); [2] `SC_FILT` SC channel prefilter (integrate-and-dump over 2^sample_shift samples; EXPLORATORY, `planning/sc-prefilter-study-2026-12-09.md`); [7:3] reserved; write gated by `RX_HOLD` + `!PACKET_ACTIVE` |
 | **Packet / Weight-Path / Training Control** (`0x1C`–`0x23`) | | | | | |
 | `0x1C` | `PACKET_STATUS` | R | `0x00` | Packet Control FSM | [0] `PACKET_ACTIVE`; [3:1] `PACKET_PHASE`; [4] `TRAINING_DONE`; [5] `W_PENDING`; [6] `W_VALID`; [7] `W_MISSED_PACKET` |
 | `0x1D` | `ACTIVE_STATUS` | R | `0x10` | Packet Control FSM | [1:0] `ACTIVE_MODE` latched at packet-safe boundary; [7:4] `ACTIVE_ANTENNA_EN`; [3:2] reserved. Reset = FSM defaults (mode 0, antenna_en 0x1) until the first lock latches the shadow |
@@ -356,7 +356,7 @@ legal value. (Open Risks #64.)
 
 ### `0x0C`–`0x0D` — SC_THR (read/write)
 
-Schmidl-Cox detection threshold, big-endian. Reset is `0x01CC`, the 12-bit-safe scaled equivalent of the legacy `0x7333` threshold (`0x7333 / 64`, rounded down). The RTL consumes bits [11:0] only; software must program a value in the range `0x0000`–`0x0FFF`. Bits [15:12] are stored and read back but do not affect detection.
+Schmidl-Cox detection threshold, big-endian. Reset is `0x0100`: the smallest power of two that keeps the noise false-lock rate ≤ ~1/day in every SF/BW/`SC_FILT` mode (`planning/sc-prefilter-study-2026-12-09.md`). It was `0x01CC`, the legacy `0x7333 / 64`. Firmware should still write the per-mode value. The RTL consumes bits [11:0] only; software must program a value in the range `0x0000`–`0x0FFF`. Bits [15:12] are stored and read back but do not affect detection.
 
 ### `0x0E` — SC_HITS_REQ (read/write)
 

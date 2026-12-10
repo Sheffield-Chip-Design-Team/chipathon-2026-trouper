@@ -76,6 +76,7 @@ module reg_bank (
     output reg [3:0]   sf_cfg,          // SF_CFG[3:0], direct-coded 7–12
     output reg         bw_sel,        // BW_CFG[0]: 0=250 kHz (sample_shift=1), 1=125 kHz (sample_shift=2)
     output reg [1:0]   sc_ant_sel,    // SC_ANT_SEL[1:0]: SC correlator source antenna (0-3)
+    output reg         sc_filt,       // SC_ANT_SEL[2]: SC_FILT channel prefilter (EXPLORATORY)
     // ARRAY_SYNC_CTRL[0] (0x18): arm the multi-ASIC acquisition-sync link.
     // Resets to 0 -- the shared ARRAY_ACQ_N pin does nothing until firmware
     // opts in, so a single-chip board cannot be started by noise on an unused
@@ -238,8 +239,10 @@ module reg_bank (
             sf_cfg           <= 4'h7;
             bw_sel           <= 1'b0;
             sc_ant_sel       <= 2'd0;
+            sc_filt          <= 1'b0;
             array_sync_en    <= 1'b0;
-            sc_thr           <= 16'h01CC;   // 0x7333 ÷ 64; sc_thr[11:0] used (12-bit positive)
+            sc_thr           <= 16'h0100;   // 256: <= ~1 false lock/day in every SF/BW/SC_FILT mode
+                                            // (planning/sc-prefilter-study-2026-12-09.md); was 0x01CC
             sc_hits_req      <= 2'h2;
             pkt_timeout_syms <= 8'h50;
             w_commit_pulse   <= 1'b0;
@@ -374,7 +377,10 @@ module reg_bank (
                     // setting.  Same cfg_wr_ok gate it carried as BW_CFG[2:1] —
                     // psram_buf_ctrl's delay-line addressing must not change
                     // mid-packet.
-                    8'h1B: if (cfg_wr_ok) sc_ant_sel <= wdata[1:0];
+                    8'h1B: if (cfg_wr_ok) begin
+                               sc_ant_sel <= wdata[1:0];
+                               sc_filt    <= wdata[2];
+                           end
                     // --- Packet / weight / training control ---
                     8'h1E: w_commit_pulse   <= wdata[0];
                     8'h1F: noise_trig       <= wdata[0]; // bit[1] W1C handled above
@@ -455,7 +461,7 @@ module reg_bank (
             8'h0F: rdata_next = {2'h0, remod_backoff_shift, 1'b0, comb_post_gain_shift};
             8'h19: rdata_next = 8'h00;                              // SC_FORCE_LOCK (WO)
             8'h1A: rdata_next = {6'h0, cfg_wr_rejected, rx_hold};   // RX_HOLD / CFG_WR_REJECTED
-            8'h1B: rdata_next = {6'h0, sc_ant_sel};                 // SC_ANT_SEL
+            8'h1B: rdata_next = {5'h0, sc_filt, sc_ant_sel};        // SC_ANT_SEL / SC_FILT
             // --- Packet / weight / training control ---
             8'h1C: rdata_next = {w_missed_rb, w_valid_rb, w_pending_rb,
                             training_done_rb, packet_phase, packet_active};

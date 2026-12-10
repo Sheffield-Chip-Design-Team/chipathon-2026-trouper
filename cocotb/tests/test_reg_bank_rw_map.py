@@ -470,7 +470,7 @@ async def test_exhaustive_address_permission_mask_sweep(dut):
         # cocotb/tests/test_reg_bank_rx_hold.py (row #8/#43 interlock, not
         # this row).
         0x1A: ('RW', 0x01),
-        0x1B: ('RW', 0x03),  # SC_ANT_SEL: [1:0]; [7:2] reserved
+        0x1B: ('RW', 0x07),  # SC_ANT_SEL: [1:0]; SC_FILT [2]; [7:3] reserved
         0x1C: ('RO', 0xFF),  # PACKET_STATUS (all RO)
         0x1D: ('RO', 0xF3),  # ACTIVE_STATUS: [7:4]=ANTENNA_EN, [1:0]=MODE; [3:2] reserved
         0x1E: ('RW', 0x3F),  # WGT_CTRL: [0]=W_COMMIT(W1P), [1:5]=RO, [7:6] reserved

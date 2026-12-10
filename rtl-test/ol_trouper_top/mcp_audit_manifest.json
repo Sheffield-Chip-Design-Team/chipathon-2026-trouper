@@ -44,7 +44,7 @@
       "hold": 2,
       "min_through": 1,
       "min_endpoint": 1,
-      "proof": "cocotb/tests/test_mcp_cfg_hold_settle.py (RX_HOLD mutual exclusion: no sc_lock while held incl. SC_FORCE_LOCK; background monitor requires every MCP'd config net change to land while RX_HOLD set; release waits >=3 cycles after the last change) -- SGE job 4368, 3/3"
+      "proof": "cocotb/tests/test_mcp_cfg_hold_settle.py (RX_HOLD mutual exclusion: no sc_lock while held incl. SC_FORCE_LOCK; background monitor requires every MCP'd config net change to land while RX_HOLD set; release waits >=3 cycles after the last change) -- SGE job 4368, 3/3 2026-12-10: endpoints extend to u_tacc.blk_next (blind re-arm, same sample_count + shifted-window shape as acc_end; written at training_done from the same RX_HOLD-gated sources)."
     },
     "tacc_accumulate": {
       "setup": 3,
@@ -118,6 +118,13 @@
       "min_through": 1,
       "min_endpoint": 1,
       "proof": "Same quasi-static class as training_window: 0x27 TACC_CFG (TACC_FILT/BLIND_EN) and BW_CFG are written only under RX_HOLD (Firmware Spec 3a; fpga-emul blind_set, tools/pi_blind_host.py). test_mcp_cfg_hold_settle.py monitors BW_CFG; adding 0x27 to its monitored set is OWED. Added after job 9758 (paced_nets -through u_tacc.* missed these arcs)."
+    },
+    "sc_prefilter": {
+      "setup": 3,
+      "hold": 2,
+      "min_through": 1,
+      "min_endpoint": 1,
+      "proof": "EXPLORATORY SC_FILT 0x1B[2]: written only under cfg_wr_ok (RX_HOLD && !packet_active), same class as sc_quasi_static; test_reg_bank_rx_hold.py covers the 0x1B[2] write gate. Settle test over the boxcar operand path OWED."
     }
   },
   "withdrawn_groups": {

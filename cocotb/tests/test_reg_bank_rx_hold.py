@@ -43,6 +43,7 @@ GATED = [
     (0x0B, 0x33, 0x33, "pkt_timeout_syms"),  # PKT_TIMEOUT_SYMS
     (0x0E, 0x03, 0x03, "sc_hits_req"),       # SC_HITS_REQ[1:0]
     (0x1B, 0x02, 0x02, "sc_ant_sel"),        # SC_ANT_SEL[1:0] (was BW_CFG[2:1])
+    (0x1B, 0x04, 0x01, "sc_filt"),           # SC_FILT 0x1B[2]
     (0x27, 0x0C, 0x0C, "tacc_window_syms"),  # TACC_WINDOW_SYMS (clamped >= 8)
 ]
 

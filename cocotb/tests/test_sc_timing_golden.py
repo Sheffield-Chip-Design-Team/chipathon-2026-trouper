@@ -40,7 +40,7 @@ def _packet(rng, M, snr_db):
     return x, g
 
 
-async def _run_packet(dut, x, sf, sample_shift, sc_thr, sc_hits_req):
+async def _run_packet(dut, x, sf, sample_shift, sc_thr, sc_hits_req, filt=False):
     M = 1 << (sf + sample_shift)
     dut.rst_n.value = 0
     for s in ("iq_valid", "delayed_valid", "sc_clr", "sc_lock_force", "sc_lock_sync",
@@ -48,6 +48,7 @@ async def _run_packet(dut, x, sf, sample_shift, sc_thr, sc_hits_req):
         getattr(dut, s).value = 0
     dut.sf.value = sf
     dut.sample_shift.value = sample_shift
+    dut.filt_en.value = int(filt)
     dut.sc_thr.value = sc_thr
     dut.sc_hits_req.value = sc_hits_req
     await ClockCycles(dut.clk, 4)
@@ -76,7 +77,7 @@ async def _run_packet(dut, x, sf, sample_shift, sc_thr, sc_hits_req):
     return False, None
 
 
-async def _sweep(dut, sf, sample_shift, sc_thr, sc_hits_req, snrs, per_snr, seed):
+async def _sweep(dut, sf, sample_shift, sc_thr, sc_hits_req, snrs, per_snr, seed, filt=False):
     cocotb.start_soon(Clock(dut.clk, CLK_NS, unit="ns").start())
     rng = np.random.default_rng(seed)
     M = 1 << (sf + sample_shift)
@@ -85,8 +86,8 @@ async def _sweep(dut, sf, sample_shift, sc_thr, sc_hits_req, snrs, per_snr, seed
     for snr in snrs:
         for _ in range(per_snr):
             x, g = _packet(rng, M, snr)
-            rtl = await _run_packet(dut, x, sf, sample_shift, sc_thr, sc_hits_req)
-            mdl = sc_rtl_detect(x, sf, sample_shift, sc_thr, sc_hits_req)
+            rtl = await _run_packet(dut, x, sf, sample_shift, sc_thr, sc_hits_req, filt)
+            mdl = sc_rtl_detect(x, sf, sample_shift, sc_thr, sc_hits_req, filt)
             n_lock += rtl[0]
             err = (rtl[1] - 1 - g) if rtl[0] else None
             dut._log.info(f"sf={sf} shift={sample_shift} snr={snr:+d} guard={g}: rtl={rtl} model={mdl}"
@@ -113,3 +114,22 @@ async def test_sc_timing_sf7_bw125(dut):
 async def test_sc_timing_other_cfg(dut):
     """Non-default SC_THR / SC_HITS_REQ, M=256 (SF7, BW250 -> sample_shift=1)."""
     await _sweep(dut, 7, 1, 0x300, 1, (0, 10), 3, seed=3)
+
+
+@cocotb.test()
+async def test_sc_timing_filt_bw125(dut):
+    """EXPLORATORY prefilter (filt_en=1): SF7/BW125 (D=4) vs sc_rtl filt model,
+    matched-FA threshold 182 (planning/sc-prefilter-study-2026-12-09.md)."""
+    await _sweep(dut, 7, 2, 182, 2, (-6, -3, 0, 10), 3, seed=4, filt=True)
+
+
+@cocotb.test()
+async def test_sc_timing_filt_bw250(dut):
+    """EXPLORATORY prefilter (filt_en=1): SF6/BW250 (D=2), thr 167."""
+    await _sweep(dut, 6, 1, 167, 2, (-6, -3, 0, 10), 4, seed=5, filt=True)
+
+
+@cocotb.test()
+async def test_sc_timing_filt_ss0_passthrough(dut):
+    """filt_en=1 with sample_shift=0 must be a no-op (same as filt_en=0)."""
+    await _sweep(dut, 6, 0, 0x1CC, 2, (0, 10), 3, seed=6, filt=True)

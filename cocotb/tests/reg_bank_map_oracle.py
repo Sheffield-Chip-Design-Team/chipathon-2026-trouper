@@ -92,6 +92,7 @@ def _bw_cfg_outputs(dut, p):
 
 def _sc_ant_sel_outputs(dut, p):
     _eq(dut, "sc_ant_sel", p & 0x3, 0x1B, p)
+    _eq(dut, "sc_filt", (p >> 2) & 0x1, 0x1B, p)
 
 
 def _dbg_ctrl0_outputs(dut, p):
@@ -203,7 +204,7 @@ GENERIC_RW_FIELDS = (
         RegField(0x0D, "SC_THR_LO", lambda p: p, _sc_thr_lo_outputs),
         RegField(0x0E, "SC_HITS_REQ", lambda p: p & 0x3, _sc_hits_req_outputs),
         RegField(0x0F, "COMB_CFG", lambda p: p & 0x37, _comb_cfg_outputs),
-        RegField(0x1B, "SC_ANT_SEL", lambda p: p & 0x03, _sc_ant_sel_outputs),
+        RegField(0x1B, "SC_ANT_SEL", lambda p: p & 0x07, _sc_ant_sel_outputs),
     ]
     + [_w_shadow_field(i) for i in range(16)]
     + [

@@ -1,0 +1,169 @@
+selfcheck: vectorised rtl variant matches sc_rtl.sc_rtl_detect
+SF7/BW250 rtl  : matched SC_THR   77 (noise p_hit 9.83e-03); reset 0x1CC noise p_hit 0.00e+00
+SF7/BW250 box  : matched SC_THR  167 (noise p_hit 9.95e-03); reset 0x1CC noise p_hit 0.00e+00
+SF7/BW250 ideal: matched SC_THR  165 (noise p_hit 9.97e-03); reset 0x1CC noise p_hit 0.00e+00
+SF7/BW250 -22.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -21.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -20.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -19.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -18.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -17.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -16.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -15.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -14.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -13.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -12.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -11.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW250 -10.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF7/BW250  -9.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF7/BW250  -8.0 dB  rtl: 0.01 (reset 0.00)  box: 0.01 (reset 0.00)  ideal: 0.04 (reset 0.00)
+SF7/BW250  -7.0 dB  rtl: 0.03 (reset 0.00)  box: 0.08 (reset 0.00)  ideal: 0.18 (reset 0.00)
+SF7/BW250  -6.0 dB  rtl: 0.16 (reset 0.00)  box: 0.21 (reset 0.00)  ideal: 0.48 (reset 0.00)
+SF7/BW250  -5.0 dB  rtl: 0.48 (reset 0.00)  box: 0.66 (reset 0.00)  ideal: 0.88 (reset 0.01)
+SF7/BW250  -4.0 dB  rtl: 0.87 (reset 0.00)  box: 0.93 (reset 0.01)  ideal: 0.99 (reset 0.07)
+SF7/BW250  -3.0 dB  rtl: 1.00 (reset 0.00)  box: 0.99 (reset 0.14)  ideal: 1.00 (reset 0.52)
+SF7/BW250  -2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.69)  ideal: 1.00 (reset 0.95)
+SF7/BW250  -1.0 dB  rtl: 1.00 (reset 0.01)  box: 1.00 (reset 0.97)  ideal: 1.00 (reset 1.00)
+SF7/BW250  +0.0 dB  rtl: 1.00 (reset 0.43)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW250  +1.0 dB  rtl: 1.00 (reset 0.98)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW250  +2.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW250  +3.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW250  +4.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+  SF7/BW250 rtl   matched-FA: 50% lock at -5.0 dB, 90% at -3.8 dB
+  SF7/BW250 box   matched-FA: 50% lock at -5.3 dB, 90% at -4.1 dB
+  SF7/BW250 ideal matched-FA: 50% lock at -5.9 dB, 90% at -4.8 dB
+SF7/BW125 rtl  : matched SC_THR   37 (noise p_hit 9.85e-03); reset 0x1CC noise p_hit 0.00e+00
+SF7/BW125 box  : matched SC_THR  182 (noise p_hit 1.01e-02); reset 0x1CC noise p_hit 2.50e-05
+SF7/BW125 ideal: matched SC_THR  182 (noise p_hit 9.90e-03); reset 0x1CC noise p_hit 0.00e+00
+SF7/BW125 -22.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -21.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -20.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -19.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -18.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -17.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -16.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -15.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -14.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -13.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -12.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF7/BW125 -11.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF7/BW125 -10.0 dB  rtl: 0.00 (reset 0.00)  box: 0.01 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF7/BW125  -9.0 dB  rtl: 0.00 (reset 0.00)  box: 0.02 (reset 0.00)  ideal: 0.03 (reset 0.00)
+SF7/BW125  -8.0 dB  rtl: 0.00 (reset 0.00)  box: 0.04 (reset 0.00)  ideal: 0.14 (reset 0.00)
+SF7/BW125  -7.0 dB  rtl: 0.01 (reset 0.00)  box: 0.18 (reset 0.00)  ideal: 0.40 (reset 0.00)
+SF7/BW125  -6.0 dB  rtl: 0.04 (reset 0.00)  box: 0.43 (reset 0.00)  ideal: 0.79 (reset 0.03)
+SF7/BW125  -5.0 dB  rtl: 0.10 (reset 0.00)  box: 0.76 (reset 0.03)  ideal: 0.96 (reset 0.16)
+SF7/BW125  -4.0 dB  rtl: 0.38 (reset 0.00)  box: 0.96 (reset 0.16)  ideal: 1.00 (reset 0.34)
+SF7/BW125  -3.0 dB  rtl: 0.80 (reset 0.00)  box: 0.99 (reset 0.46)  ideal: 1.00 (reset 0.72)
+SF7/BW125  -2.0 dB  rtl: 0.99 (reset 0.00)  box: 1.00 (reset 0.82)  ideal: 1.00 (reset 0.99)
+SF7/BW125  -1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.98)  ideal: 1.00 (reset 1.00)
+SF7/BW125  +0.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW125  +1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW125  +2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW125  +3.0 dB  rtl: 1.00 (reset 0.41)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF7/BW125  +4.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+  SF7/BW125 rtl   matched-FA: 50% lock at -3.7 dB, 90% at -2.5 dB
+  SF7/BW125 box   matched-FA: 50% lock at -5.8 dB, 90% at -4.3 dB
+  SF7/BW125 ideal matched-FA: 50% lock at -6.7 dB, 90% at -5.3 dB
+SF9/BW250 rtl  : matched SC_THR   20 (noise p_hit 9.60e-03); reset 0x1CC noise p_hit 0.00e+00
+SF9/BW250 box  : matched SC_THR   44 (noise p_hit 9.80e-03); reset 0x1CC noise p_hit 0.00e+00
+SF9/BW250 ideal: matched SC_THR   43 (noise p_hit 9.90e-03); reset 0x1CC noise p_hit 0.00e+00
+SF9/BW250 -22.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -21.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -20.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -19.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -18.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -17.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -16.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -15.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -14.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -13.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW250 -12.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF9/BW250 -11.0 dB  rtl: 0.00 (reset 0.00)  box: 0.01 (reset 0.00)  ideal: 0.08 (reset 0.00)
+SF9/BW250 -10.0 dB  rtl: 0.04 (reset 0.00)  box: 0.08 (reset 0.00)  ideal: 0.28 (reset 0.00)
+SF9/BW250  -9.0 dB  rtl: 0.19 (reset 0.00)  box: 0.34 (reset 0.00)  ideal: 0.72 (reset 0.00)
+SF9/BW250  -8.0 dB  rtl: 0.55 (reset 0.00)  box: 0.75 (reset 0.00)  ideal: 0.96 (reset 0.00)
+SF9/BW250  -7.0 dB  rtl: 0.89 (reset 0.00)  box: 0.98 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF9/BW250  -6.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF9/BW250  -5.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF9/BW250  -4.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF9/BW250  -3.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.03)  ideal: 1.00 (reset 0.52)
+SF9/BW250  -2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.72)  ideal: 1.00 (reset 1.00)
+SF9/BW250  -1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW250  +0.0 dB  rtl: 1.00 (reset 0.41)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW250  +1.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW250  +2.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW250  +3.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW250  +4.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+  SF9/BW250 rtl   matched-FA: 50% lock at -8.1 dB, 90% at -6.9 dB
+  SF9/BW250 box   matched-FA: 50% lock at -8.6 dB, 90% at -7.3 dB
+  SF9/BW250 ideal matched-FA: 50% lock at -9.5 dB, 90% at -8.2 dB
+SF9/BW125 rtl  : matched SC_THR   10 (noise p_hit 8.50e-03); reset 0x1CC noise p_hit 0.00e+00
+SF9/BW125 box  : matched SC_THR   49 (noise p_hit 9.80e-03); reset 0x1CC noise p_hit 0.00e+00
+SF9/BW125 ideal: matched SC_THR   46 (noise p_hit 1.02e-02); reset 0x1CC noise p_hit 0.00e+00
+SF9/BW125 -22.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -21.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -20.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -19.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -18.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -17.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -16.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -15.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -14.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -13.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF9/BW125 -12.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.02 (reset 0.00)
+SF9/BW125 -11.0 dB  rtl: 0.00 (reset 0.00)  box: 0.02 (reset 0.00)  ideal: 0.11 (reset 0.00)
+SF9/BW125 -10.0 dB  rtl: 0.00 (reset 0.00)  box: 0.10 (reset 0.00)  ideal: 0.42 (reset 0.00)
+SF9/BW125  -9.0 dB  rtl: 0.01 (reset 0.00)  box: 0.39 (reset 0.00)  ideal: 0.85 (reset 0.00)
+SF9/BW125  -8.0 dB  rtl: 0.09 (reset 0.00)  box: 0.81 (reset 0.00)  ideal: 0.98 (reset 0.00)
+SF9/BW125  -7.0 dB  rtl: 0.35 (reset 0.00)  box: 0.99 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF9/BW125  -6.0 dB  rtl: 0.79 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF9/BW125  -5.0 dB  rtl: 0.99 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.14)
+SF9/BW125  -4.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.12)  ideal: 1.00 (reset 0.31)
+SF9/BW125  -3.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.57)  ideal: 1.00 (reset 0.77)
+SF9/BW125  -2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.67)  ideal: 1.00 (reset 1.00)
+SF9/BW125  -1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW125  +0.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW125  +1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW125  +2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW125  +3.0 dB  rtl: 1.00 (reset 0.40)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF9/BW125  +4.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+  SF9/BW125 rtl   matched-FA: 50% lock at -6.7 dB, 90% at -5.5 dB
+  SF9/BW125 box   matched-FA: 50% lock at -8.7 dB, 90% at -7.5 dB
+  SF9/BW125 ideal matched-FA: 50% lock at -9.8 dB, 90% at -8.6 dB
+SF10/BW125 rtl  : matched SC_THR    5 (noise p_hit 9.80e-03); reset 0x1CC noise p_hit 0.00e+00
+SF10/BW125 box  : matched SC_THR   25 (noise p_hit 1.16e-02); reset 0x1CC noise p_hit 0.00e+00
+SF10/BW125 ideal: matched SC_THR   23 (noise p_hit 1.04e-02); reset 0x1CC noise p_hit 0.00e+00
+SF10/BW125 -22.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -21.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -20.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -19.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -18.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -17.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -16.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -15.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF10/BW125 -14.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF10/BW125 -13.0 dB  rtl: 0.00 (reset 0.00)  box: 0.01 (reset 0.00)  ideal: 0.05 (reset 0.00)
+SF10/BW125 -12.0 dB  rtl: 0.00 (reset 0.00)  box: 0.03 (reset 0.00)  ideal: 0.19 (reset 0.00)
+SF10/BW125 -11.0 dB  rtl: 0.01 (reset 0.00)  box: 0.20 (reset 0.00)  ideal: 0.66 (reset 0.00)
+SF10/BW125 -10.0 dB  rtl: 0.03 (reset 0.00)  box: 0.54 (reset 0.00)  ideal: 0.96 (reset 0.00)
+SF10/BW125  -9.0 dB  rtl: 0.17 (reset 0.00)  box: 0.92 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF10/BW125  -8.0 dB  rtl: 0.62 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF10/BW125  -7.0 dB  rtl: 0.96 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF10/BW125  -6.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF10/BW125  -5.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.12)
+SF10/BW125  -4.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.07)  ideal: 1.00 (reset 0.24)
+SF10/BW125  -3.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.67)  ideal: 1.00 (reset 0.88)
+SF10/BW125  -2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.65)  ideal: 1.00 (reset 1.00)
+SF10/BW125  -1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF10/BW125  +0.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF10/BW125  +1.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF10/BW125  +2.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF10/BW125  +3.0 dB  rtl: 1.00 (reset 0.41)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+SF10/BW125  +4.0 dB  rtl: 1.00 (reset 1.00)  box: 1.00 (reset 1.00)  ideal: 1.00 (reset 1.00)
+  SF10/BW125 rtl   matched-FA: 50% lock at -8.3 dB, 90% at -7.2 dB
+  SF10/BW125 box   matched-FA: 50% lock at -10.1 dB, 90% at -9.1 dB
+  SF10/BW125 ideal matched-FA: 50% lock at -11.3 dB, 90% at -10.2 dB
+SF12/BW125 rtl  : matched SC_THR    1 (noise p_hit 2.65e-02); reset 0x1CC noise p_hit 0.00e+00
+SF12/BW125 box  : matched SC_THR    7 (noise p_hit 9.00e-03); reset 0x1CC noise p_hit 0.00e+00
+SF12/BW125 ideal: matched SC_THR    7 (noise p_hit 9.50e-03); reset 0x1CC noise p_hit 0.00e+00

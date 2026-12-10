@@ -51,6 +51,7 @@ async def _reset(dut, sf, sample_shift, sc_thr=0x1CC, sc_hits_req=2):
         getattr(dut, s).value = 0
     dut.sf.value = sf
     dut.sample_shift.value = sample_shift
+    dut.filt_en.value = 0
     dut.sc_thr.value = sc_thr
     dut.sc_hits_req.value = sc_hits_req
     dut.rst_n.value = 0

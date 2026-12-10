@@ -138,7 +138,7 @@
 # which would have needed a dedicated signal (packet_done_pulse also drives
 # packet_end into u_psram and an IRQ set bit).  See Open Risks #43.
 
-set sc_qs_srcs [get_nets -hierarchical {rb_sf_cfg* rb_sample_shift* rb_bw_sel*}]
+set sc_qs_srcs [get_nets -hierarchical {rb_sf_cfg* rb_sample_shift* rb_bw_sel* rb_sc_filt*}]
 set sc_boundary_regs [get_cells -of_objects \
     [get_nets -hierarchical {u_sc.sym_cnt[*] \
         u_sc.eval_ci0[*] u_sc.eval_cq0[*] u_sc.eval_E0cur[*] u_sc.eval_E0del[*] \
@@ -148,6 +148,21 @@ set sc_boundary_regs [get_cells -of_objects \
     -filter {ref_name =~ *dff*}]
 set_multicycle_path 3 -setup -through $sc_qs_srcs -to $sc_boundary_regs
 set_multicycle_path 2 -hold  -through $sc_qs_srcs -to $sc_boundary_regs
+
+# EXPLORATORY (2026-12-10, planning/sc-prefilter-study-2026-12-09.md): SC_FILT
+# (0x1B[2]) channel prefilter. rb_sc_filt, like rb_sample_shift/rb_bw_sel, is
+# written only under cfg_wr_ok (RX_HOLD && !packet_active), so it is the same
+# honest quasi-static class as sc_qs_srcs. It selects the boxcar operand path
+# into the TDM operand/latch registers and the box_* group accumulators, and
+# the snapshot shift into eval_* (covered by adding it to sc_qs_srcs above).
+set sc_filt_srcs [get_nets -hierarchical {rb_sc_filt* rb_sample_shift* rb_bw_sel*}]
+set sc_filt_regs [get_cells -of_objects \
+    [get_nets -hierarchical {u_sc.tlat_ci0[*] u_sc.tlat_qi0[*] u_sc.tlat_di0[*] u_sc.tlat_dq0[*] \
+        u_sc.tdm_a_r[*] u_sc.tdm_b_r[*] \
+        u_sc.box_ci[*] u_sc.box_cq[*] u_sc.box_di[*] u_sc.box_dq[*]}] \
+    -filter {ref_name =~ *dff*}]
+set_multicycle_path 3 -setup -through $sc_filt_srcs -to $sc_filt_regs
+set_multicycle_path 2 -hold  -through $sc_filt_srcs -to $sc_filt_regs
 #
 # v21 = v20 + three missed rb_* -> derived-register cones scoped (Open Risk
 #   #39), plus the pcfsm timeout-register relaxation narrowed from a blanket
@@ -270,9 +285,11 @@ set_multicycle_path 2 -hold  -through $pcfsm_qs_srcs -to $pcfsm_mval_regs
 # as the pcfsm block above (a fast operand -- timing_ref or sample_count --
 # plus a quasi-static shifted window width), same narrow -through/-to scope so
 # the timing_ref/sample_count-sourced paths stay honestly single-cycle.
+# 2026-12-10: + u_tacc.blk_next (blind block re-arm: sample_count + ((window+1) << (sf+ss)),
+# same shape as acc_end; SS -10.7 ns in jobs 9762/9771 was this uncovered arc).
 set tacc_qs_srcs [get_nets -hierarchical {rb_tacc_window_syms* rb_sf_cfg* rb_sample_shift* rb_bw_sel*}]
 set tacc_window_regs [get_cells -of_objects \
-    [get_nets -hierarchical {u_tacc.acc_start[*] u_tacc.acc_end[*]}] \
+    [get_nets -hierarchical {u_tacc.acc_start[*] u_tacc.acc_end[*] u_tacc.blk_next[*]}] \
     -filter {ref_name =~ *dff*}]
 set_multicycle_path 3 -setup -through $tacc_qs_srcs -to $tacc_window_regs
 set_multicycle_path 2 -hold  -through $tacc_qs_srcs -to $tacc_window_regs
@@ -657,6 +674,7 @@ set_multicycle_path 1 -hold  -through $rb_write_bus
 # to mcp_audit_manifest.json and this table.
 set mcp_audit_groups {
     {sc_quasi_static          3 2 sc_qs_srcs           sc_boundary_regs}
+    {sc_prefilter             3 2 sc_filt_srcs         sc_filt_regs}
     {pcfsm_quasi_static       3 2 pcfsm_qs_srcs        pcfsm_timeout_regs}
     {pcfsm_latched_timing_ref 3 2 pcfsm_lat_timing_ref pcfsm_timeout_regs}
     {pcfsm_mval               3 2 pcfsm_mval           pcfsm_timeout_regs}

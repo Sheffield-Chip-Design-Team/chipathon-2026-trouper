@@ -62,6 +62,7 @@ async def _reset(dut, sf, shift):
     dut.del_q0.value = 0
     dut.sf.value = sf
     dut.sample_shift.value = shift
+    dut.filt_en.value = 0
     dut.sc_thr.value = 1                # lowest useful threshold
     dut.sc_hits_req.value = 0           # 1 qualifying symbol -> lock
     dut.sc_clr.value = 0

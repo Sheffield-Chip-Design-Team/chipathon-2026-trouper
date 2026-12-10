@@ -540,6 +540,7 @@ module trouper_top #(
     wire        rb_bw_sel;
     wire [1:0]  rb_sample_shift = rb_bw_sel ? 2'd2 : 2'd1;
     wire [1:0]  rb_sc_ant_sel;
+    wire        rb_sc_filt;       // 0x1B[2] SC_FILT channel prefilter (EXPLORATORY)
     wire        rb_array_sync_en;
     // Two-pin digital debug (planning/two-pin-digital-debug-plan.md)
     wire [7:0]  rb_dbg_ctrl0;   // 0x04: selector for the dedicated DBG0 pad
@@ -667,6 +668,7 @@ module trouper_top #(
         .delayed_valid  (psram_del_valid),
         .sf             (rb_sf_cfg),
         .sample_shift   (rb_sample_shift),
+        .filt_en        (rb_sc_filt),
         .sc_thr         (rb_sc_thr),
         .sc_hits_req    (rb_sc_hits_req),
         // Re-arm the detector when the packet FSM returns to IDLE, and hold it
@@ -1418,6 +1420,7 @@ module trouper_top #(
         .sf_cfg          (rb_sf_cfg),
         .bw_sel          (rb_bw_sel),
         .sc_ant_sel      (rb_sc_ant_sel),
+        .sc_filt         (rb_sc_filt),
         .array_sync_en   (rb_array_sync_en),
         .dbg_ctrl0       (rb_dbg_ctrl0),
         .dbg_ctrl1       (rb_dbg_ctrl1),

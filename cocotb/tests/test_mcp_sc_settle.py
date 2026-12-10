@@ -45,6 +45,7 @@ async def _reset(dut):
     dut.del_q0.value = 0
     dut.sf.value = 7
     dut.sample_shift.value = 0
+    dut.filt_en.value = 0
     dut.sc_thr.value = 0
     dut.sc_hits_req.value = 0
     dut.sc_clr.value = 0
