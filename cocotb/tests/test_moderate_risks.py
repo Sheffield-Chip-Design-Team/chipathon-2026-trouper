@@ -167,3 +167,53 @@ async def test_noise_window_across_counter_wrap(dut):
             ((await spi_read(dut, 0x22)) << 8) | (await spi_read(dut, 0x23))
     assert abs(n_acc - 8 * M) <= 2, f"{tag}: n_acc={n_acc}, expected 8*M={8 * M}"
     dut._log.info(f"{tag}: window across wrap accumulated n_acc={n_acc}")
+
+
+@cocotb.test()
+async def test_blind_blocks_across_counter_wrap(dut):
+    """#87 in blind mode: a block window straddling the 2^32 sample-counter
+    wrap must still complete, and the block engine must keep re-arming.
+    With the non-modular window compare the straddling block never sets
+    training_done, so blk_rearm (needs !armed or training_done) never fires
+    and blind combining stalls until BLIND_EN is toggled."""
+    from test_blind_mode import _blind_setup
+    tag = "or87_blind"
+    M_, period, _ = await _blind_setup(dut, tag=tag)
+    t = dut.u_dut
+    ta = t.u_tacc
+
+    async def next_done(max_clk):
+        prev = int(ta.training_done.value)
+        for _ in range(max_clk):
+            await RisingEdge(dut.IQ_CLK)
+            d = int(ta.training_done.value)
+            if d and not prev:
+                return True
+            prev = d
+        return False
+
+    budget = 3 * period * CLK_PER_IQ
+    for k in range(2):
+        assert await next_done(budget), f"{tag}: pre-wrap block {k} never completed"
+
+    # Just after a completion: time-shift the whole counter domain so the next
+    # block (armed at blk_next) starts 3 symbols before the 2^32 wrap.
+    s = int(ta.sample_count.value)
+    remaining = (int(ta.blk_next.value) - (s & 0x3FFFF)) & 0x3FFFF
+    delta = ((1 << 32) - 3 * M_ - remaining - s) & 0xFFFFFFFF
+    regs32 = [t.iq_samp_cnt, t.u_sc.sample_count, ta.sample_count, ta.acc_start]
+    try:
+        regs32.append(ta.acc_end)
+    except AttributeError:
+        pass                                  # variant B: acc_len is relative
+    for r in regs32:
+        r.value = (int(r.value) + delta) & 0xFFFFFFFF
+    ta.blk_next.value = (int(ta.blk_next.value) + delta) & 0x3FFFF
+    dut._log.info(f"{tag}: shifted counters by {delta}; next block starts 3 symbols before wrap")
+
+    for k in range(3):
+        ok = await next_done(budget)
+        assert ok, (f"{tag}: blind block {k} after the counter wrap never completed "
+                    f"-- block engine stalled (sample_count=0x{int(ta.sample_count.value):08X}, "
+                    f"armed={int(ta.armed.value)}, training_done={int(ta.training_done.value)})")
+        dut._log.info(f"{tag}: post-wrap block {k} completed, acc_start=0x{int(ta.acc_start.value):08X}")
