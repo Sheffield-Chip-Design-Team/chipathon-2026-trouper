@@ -111,6 +111,10 @@ module psram_buf_ctrl #(
     // QPI state/SCK rate divider.  Production default is one controller clock
     // per QPI edge (32 MHz).  FPGA bring-up can lower only the off-chip QPI
     // rate while retaining the 32 MHz controller and host-SPI domains.
+    // DIV>1 is debug-port-only (Open Risks #78): every capture burst then
+    // exceeds the 64-clock sample period, capture_missed_now re-arms del_rdy
+    // continuously so SC never locks, and the one-cycle sck_stop guard expires
+    // before the sub24 step (SCK toggles with CE# low).
     parameter integer QPI_CLK_DIV = 1
 ) (
     input  wire        clk_32m,
@@ -211,9 +215,9 @@ module psram_buf_ctrl #(
     // at zero simulated delay) but real physical margin that scales with
     // clock period, not something datasheet cycle-counting alone catches.
     // Unsigned/extra-only by design: the chip's own 6-cycle minimum is a
-    // hard floor (tACLK_min=2ns, no internal sync stage sits between
-    // sio_in and this capture -- see trouper_top.v's PSRAM_SIO_IN, a bare
-    // pad wire), so sampling *earlier* than sub14/39 can only race the chip
+    // hard floor (tACLK_min=2ns; sio_in arrives through trouper_top's single
+    // negedge psram_sio_in_q stage, no synchroniser -- Open Risks #79), so
+    // sampling *earlier* than sub14/39 can only race the chip
     // harder, never help; only added delay is ever a legitimate compensation.
     input  wire [3:0]  rd_wait_trim
 );
@@ -427,8 +431,13 @@ module psram_buf_ctrl #(
     // is deliberately the READ-completion point, not the write-LAUNCH point
     // (sub==0) — see the del_rdy counter block for why the off-by-one only
     // goes away when anchored here.
+    // Anchored on sub==46 (the cycle that issues `del_valid <= del_rdy`) and
+    // qpi_step, not sub==44: the #72 read-burst split moved del_valid to
+    // sub==46, and counting at 44 let the Nth warm-up transaction's own
+    // slot -1 read out with del_valid=1 (Open Risks #76).  qpi_step makes it
+    // fire once per transaction at QPI_CLK_DIV>1 (Open Risks #78a).
     wire del_read_done_now = (state == S_WRITE) && qpi_busy && !dbg_mode &&
-                              (sub == 6'd44);
+                              (sub == 6'd46) && qpi_step;
 
     // capture_missed_now: true when a real capture attempt (iq_valid,
     // psram_en, qe_init_done) could not launch this cycle because the QPI
@@ -623,7 +632,10 @@ module psram_buf_ctrl #(
             // advances on del_read_done_now, so a missed cycle just doesn't
             // increment it (correctly), and counting resumes cleanly once
             // real captures do.
-            if (!qe_init_done) begin
+            // !psram_en (Open Risks #86): with capture off wr_ptr freezes, so
+            // re-enabling would otherwise expose pre-pause samples as the delay
+            // line; restart warm-up instead.
+            if (!qe_init_done || !psram_en) begin
                 del_rdy <= 1'b0;
                 del_cnt <= 15'd0;
             end else if (sf != sf_prev || sample_shift != sample_shift_prev) begin

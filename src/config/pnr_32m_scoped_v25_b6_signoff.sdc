@@ -552,9 +552,10 @@ set_output_delay -min -2.0 -clock PSRAM_SCK $psram_sio_out_ports
 set_output_delay -max 2.5  -clock PSRAM_SCK [get_ports PSRAM_CE_N_OUT]
 set_output_delay -min -3.0 -clock PSRAM_SCK [get_ports PSRAM_CE_N_OUT]
 # Read data: the APS6404L launches read data 2.0-5.5 ns after the FALLING SCK
-# edge; psram_buf_ctrl samples sio_in on the following core RISING edge, so
-# this is a falling->rising half-cycle path -- reference it to -clock_fall or
-# STA models a full cycle.  6 dummy cycles precede the first data nibble.
+# edge; trouper_top's psram_sio_in_q captures it on the core FALLING edge
+# (the edge SCK falls on), i.e. one full cycle after launch for setup, and the
+# -min 2.0 is the same-edge hold race (Open Risks #79).  Reference to
+# -clock_fall.  6 dummy cycles precede the first data nibble.
 # Zero pad/PCB baseline -- add flight time before tapeout.
 set psram_in_ports [get_ports {PSRAM_SIO_0_IN PSRAM_SIO_1_IN \
                                PSRAM_SIO_2_IN PSRAM_SIO_3_IN}]

@@ -307,7 +307,10 @@ module reg_bank (
             if ((we && !cfg_wr_ok && cfg_locked_addr) ||
                 (we && (addr == 8'h04) && packet_active) ||
                 (we && (addr == 8'h06) && packet_active) ||
-                (we && (addr == 8'h19) && packet_active))
+                (we && (addr == 8'h19) && packet_active) ||
+                // Packet-gated PSRAM/replay timing (Open Risks #77/#89).
+                (we && (addr == 8'h77 || addr == 8'h78 || addr == 8'h7A ||
+                        addr == 8'h7B) && packet_active))
                 cfg_wr_rejected <= 1'b1;
             else if (we && addr == 8'h1A && wdata[1])
                 cfg_wr_rejected <= 1'b0;
@@ -409,7 +412,11 @@ module reg_bank (
                            end
                     8'h77: if (!packet_active) replay_delay_samples[7:0]  <= wdata; // blocked during active packet
                     8'h78: if (!packet_active) replay_delay_samples[15:8] <= wdata; // blocked during active packet
-                    8'h7A: psram_rd_trim <= wdata[3:0]; // not packet-gated: bring-up trim, not RF timing
+                    // Packet-gated (Open Risks #77): replay burst is 58+trim clocks of a
+                    // 64-clock sample, so a mid-packet change (or trim >= 7) overruns
+                    // every replay sample.  Not clamped: larger values stay usable for
+                    // capture-only/debug-read bring-up.
+                    8'h7A: if (!packet_active) psram_rd_trim <= wdata[3:0];
                     8'h7B: if (!packet_active) replay_backdate_syms <= wdata[1:0]; // blocked during active packet
                     default: ;
                 endcase

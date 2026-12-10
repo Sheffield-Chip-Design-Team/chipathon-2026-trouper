@@ -2085,19 +2085,27 @@ and signal integrity remain board-dependent and must be checked at bring-up.
 
 ## Moderate
 
-### 88. Reset `SC_THR` (0x1CC) only acquires above about −1 dB per branch, so MRC never engages where LoRa still decodes
+### 88. Reset `SC_THR` (0x1CC) only acquires above about −1 dB per branch, so MRC never engages where LoRa still decodes — **PARTLY MITIGATED 2026-12-10 — open**
+
+> **PARTLY MITIGATED 2026-12-10 — open.** On branch `explore/sc-prefilter` only (not merged): `SC_THR` reset 0x0100 (≤ ~1 false lock/day in every SF/BW/SC_FILT mode) and `SC_FILT` (+2 dB at BW125). The SX1302 gap at high SF (2–7 dB) is **not** closed; packet-mode MRC still misses the weakest packets, and blind mode is the workaround.
 
 Bench 2026-12-08 (real packets + calibrated AWGN, SF7/BW250): 50 % lock at −1 dB with the reset value vs −6.5 dB at `SC_THR` = 82 (no false locks in 16,000 noise symbols); the threshold should scale ≈ 82·256/M per SF, which is only 1–5 LSB of the 12-bit field at SF11/12 and unmeasured at SF9+. Detail: `planning/sc-threshold-sensitivity-2026-12-08.md`. **SF7–12 bench 2026-12-08** (synthetic packets + AWGN, DDR replay, 256 KB PSRAM model, `fpga-emul/tools/sc_lock_snr.py`, BW125, 8 pkts/point): reset value needs ≈0 to +2 dB at every SF; scaled SC_THR (41/20/10/5/3/1 for SF7–12) gives 50 % lock ≈ −5.5/−6.5/−8/−9/−10.5/−17 dB vs SX1302 limits −7.5/−10/−12.5/−15/−17.5/−20, i.e. a 2→7 dB gap that grows ~1 dB per SF (autocorrelation detection gains ~1.5 dB per M doubling, LoRa 2.5 dB per SF). No false locks in 4 s noise at SC_THR ≥ 3; SC_THR 1 at SF12 false-locks 2× in 4 s, so the 12-bit field runs out of resolution at SF12. Since detection sits above the single-branch decode limit at every SF, MRC improves packets that already decode on one branch but does not extend sensitivity. **Firmware ceiling + RTL options (2026-12-08):** at equal false-alarm rate (~1/10 min, SF7/BW250 bench, `fpga-emul/tools/sc_hits_sweep.py`) `SC_HITS_REQ` 2–3 are optimal (50 % lock ≈ −5.6 dB), 1 costs 0.6 dB and 0 costs 1.7 dB, so the per-SF scaled threshold is all firmware can do. Model (`sim/sims/sc_detect_variants.py`, calibrated to bench false-lock and lock points within ~1 dB): two-symbol windows ≈ +0.4–1 dB for a few flops; summing the metric over 4 branches ≈ +2.5–3 dB AWGN and, under Rayleigh fading at 6 dB above the single-branch limit, lifts P(lock) 0.69→1.00 (SF7), 0.48→0.96 (SF9), 0.40→0.81 (SF11), also closing #9; est. +8–12 k µm² with shared accumulators (vs +20 k µm² rejected for #9), unsynthesised. SF11/12 also need finer `SC_THR` resolution (~1 k µm²). No RTL change decided. **Direction 2026-12-09:** drop the `sc_lock` dependency, combine blindly per frame and let the SX1302 detect (`planning/blind-combining-direction-2026-12-09.md`); model SF7: +4.2 dB AWGN / +8.3 dB fading over one receiver vs 0 dB as built.
 
-### 85. Releasing `RX_HOLD` mid-packet lets `sc_detector` lock a second time inside the same packet
+### 85. Releasing `RX_HOLD` mid-packet lets `sc_detector` lock a second time inside the same packet — **FIXED 2026-12-10**
+
+> **FIXED 2026-12-10.** `trouper_top.v` ORs `packet_active && !sc_lock` into `sc_clr`, so once RX_HOLD has cleared the lock mid-packet the detector stays cleared until `packet_end`; every lock path raises `sc_lock` before pcfsm raises `packet_active`, so normal packets never see the term. `cocotb/moderate_risks::test_rx_hold_release_mid_packet_no_relock` fails on the old RTL (re-lock ~16k clocks after release) and passes now, including next-packet re-acquisition. The firmware bracket (poll ACTIVE) is no longer required for correctness. Regression clean: 62 core suites (job 9789) + padring (job 9790); new tests fail on the old RTL (job 9788).
 
 `RX_HOLD` may be set mid-packet (`reg_bank.v` `cfg_wr_ok` comment): `sc_clr` clears the detector but `packet_active` stays high until timeout. If firmware releases `RX_HOLD` before the timeout, the natural lock path (`sc_detector.v` `metric_valid_pulse && !sc_lock`) can fire again. The second `sc_lock` edge re-arms `training_acc` (Z bank zeroed, `training_done` cleared mid-packet), and in `S_WRITE` re-snapshots `buf_base`, clears `w_commit_late` and reloads `wait_cnt`; `packet_ctrl_fsm` ignores it, so the new lock never gets its own packet. Breaks the "`sc_lock` held until `packet_end`" invariant `S_REPLAY` relies on. The array-sync path already gates on `!packet_active` (`trouper_top.v` array link `armed`) and `SC_FORCE_LOCK` is packet-gated; only the natural lock is not. Steady receive cannot trigger it (no `RX_HOLD` toggle, `sc_lock` blocks new hits); any reconfiguration while receiving can: the documented `asic_cfg_begin()`/`asic_cfg_commit()` bracket (`firmware/picorv32/asic_regs.h`) sets and releases `RX_HOLD` without waiting for `PACKET_STATUS.ACTIVE == 0`, so a packet in flight gets its writes rejected and the detector released mid-packet, and polling ACTIVE before `begin` still races a packet starting in between. Found by code review 2026-12-07, not simulated, no cocotb test releases `RX_HOLD` mid-packet. **Firmware fix (complete on current RTL, latency-insensitive):** `asic_cfg_begin()` → poll `PACKET_STATUS.ACTIVE` until 0 → write config → `asic_cfg_commit()`. Once `RX_HOLD`=1 no lock path can fire (natural lock cleared by `sc_clr`, force lock overridden by `sc_clr`, array sync gated on `!rx_hold`), so ACTIVE can only fall, never rise; any SPI/host delay just lengthens the wait. Worst-case wait is one packet timeout (`PKT_TIMEOUT_SYMS`, 80 symbols at reset: ~41 ms SF7/BW250, ~2.6 s SF12/BW125); cap the host poll slightly above it. The in-flight packet is lost either way (inherent to mid-packet reconfiguration). Polling ACTIVE *before* setting `RX_HOLD` is not sufficient (races a packet start). `asic_regs.h` helpers not yet updated. **RTL fix** (gate the natural lock with `!packet_active`) under review by user, not decided. Bench fuzz 2026-12-08 (`fpga-emul/tools/reg_fuzz.py`) set `RX_HOLD` mid-packet but released it only after packet end, so it did not exercise this path. **Confirmed on bench 2026-12-08** (`fpga-emul/tools/risk85_test.py`, SF7/BW250, `SC_HITS_REQ`=2, hold set 40 samples after lock): release ≤256–512 samples later (covers the `cfg_begin/commit` bracket) → second lock ~830–1330 samples after the first, `training_acc` re-runs (n_acc 1279), late TRAINING_DONE misses the `ST_PREAMBLE_ACQ` window → status 0xB0 (W_MISSED, the commit strands in W_PENDING) and the packet degrades to bypass replay; later releases → no TD, W_MISSED, live bypass. 26/26 cases decoded 0 symbol errors (rank-1 bench channel hides the lost MRC gain) and the next packet recovered (resid 0, or −1 = #84 when no replay ran). Impact: lost diversity gain for that packet, no hang or corruption.
 
-### 86. Toggling `PSRAM_EN` outside a packet leaves `del_rdy` high across a gap in the SC delay line
+### 86. Toggling `PSRAM_EN` outside a packet leaves `del_rdy` high across a gap in the SC delay line — **FIXED 2026-12-10**
+
+> **FIXED 2026-12-10.** `psram_buf_ctrl.v` re-arms `del_rdy` on `!qe_init_done || !psram_en`. `test_psram_en_toggle_rearms_del_rdy` fails on the old RTL and passes now (full M-sample warm-up after re-enable). Regression clean: 62 core suites (job 9789) + padring (job 9790); new tests fail on the old RTL (job 9788).
 
 `psram_buf_ctrl.v` re-arms `del_rdy` only on `!qe_init_done`, an SF/BW change, or `capture_missed_now`, and `capture_missed_now` requires `psram_en`. With `PSRAM_EN=0` no captures launch and `wr_ptr` freezes, but `del_rdy` stays 1, so after re-enable the first N delayed reads return pre-pause samples — same class as #84 but with an unbounded gap. `PSRAM_EN` is only packet-gated, and the bring-up flow toggles it to stop the capture ring overwriting debug data. Found by code review 2026-12-07, not simulated. Logged, not fixed. Fix: add `!psram_en` to the first re-arm condition. Bench fuzz 2026-12-08 toggled `PSRAM_EN` in the gap with the next preamble more than 16k samples after re-enable. The next packet trained and decoded cleanly (grid re-anchored by about half a symbol), so the stale-read window was not hit.
 
-### 87. `training_acc` window compare is not wrap-safe — one packet can miss training at each 32-bit sample-counter wrap (~2.4 h)
+### 87. `training_acc` window compare is not wrap-safe — one packet can miss training at each 32-bit sample-counter wrap (~2.4 h) — **FIXED 2026-12-10**
+
+> **FIXED 2026-12-10.** `training_acc.v` window test is now modular, `(sample_count - acc_start) <= (acc_end - acc_start)`. `test_noise_window_across_counter_wrap` (whole counter domain advanced to 3 symbols before 2^32) fails on the old RTL and accumulates the full 8·M now. Regression clean: 62 core suites (job 9789) + padring (job 9790); new tests fail on the old RTL (job 9788).
 
 `training_acc.v` gates accumulation on `sample_count >= acc_start && sample_count <= acc_end` (unsigned). A window straddling the 2³² wrap (every ~8590 s at 500 kS/s) gives `acc_end < acc_start`, no sample accumulates, and the packet ends W_MISSED. Every other block (`packet_ctrl_fsm`, `psram_buf_ctrl`, `sc_detector`) uses modular differences. Low impact (at most one packet per wrap). Found by code review 2026-12-07, not simulated. Logged, not fixed. Fix: `(sample_count - acc_start) <= (acc_end - acc_start)`.
 
@@ -2143,7 +2151,9 @@ traffic overlap rates remain limits on applying it to the system.
 
 `trouper_top.v` ties `PSRAM_SIO_0..3`/`PSRAM_CE_N` (`bi_t`) to `PDRV1,PDRV0 = 1,1` (16 mA) and `SL = 0`, and `PSRAM_SCK` (`bi_24t`, fixed 24 mA) to `SL = 0`. The 2026-11-19 bench shows the PSRAM link is ringing-limited (SCK +6.5/−2.2 V at the chip vs abs-max VDD+0.5/−0.5 V; damping SCK lifts random-data reads 63% → 80–89%), so a mistuned board has no chip-side recovery. **Proposed, not implemented (user decision 2026-11-19):** one register in reserved `0x7C`–`0x7E` driving those pad pins, reset defaults = today's ties; no new pins, a few flops, static (false-path), change only with the PSRAM idle; needs reset-sweep/RW-map test entries and rides the new P&R already owed for the #72 capture fix. Limits: SCK has slew select only, bounded by tKHKL ≤ 1.5 ns (too slow re-creates the Part 7 slow-edge failure); it cannot help read data or the 4-line abort (the PSRAM's own fixed 50 Ω outputs), and it does not replace board series termination/decoupling. Related: #69, #72. Detail: `planning/psram-external-hardware-bringup-2026-09-13.md` Part 8 (datasheet constraints, SCK damping results).
 
-### 82. nom_tt max-slew/max-cap regressed to 4/3 on the `reg_bank` read-mux → MISO path (job 5861)
+### 82. nom_tt max-slew/max-cap regressed to 4/3 on the `reg_bank` read-mux → MISO path (job 5861) — **WAIVER 2026-12-10 — not closed**
+
+> **WAIVER 2026-12-10 — not closed.** Job 9771: nom_tt 2 max-slew / 0 max-cap, both on one net (`_46645_` → `_46647_`, 8.62 ns vs 8.60 ns limit); job 9778 similar. Not fixed (no post-route ECO). **Waiver (needs user sign-off):** 0.02 ns over the slew limit on a 2 MHz SPI read path at the TT signoff corner.
 
 Job 5842 was nom_tt DRV-clean (0/0); after the 2026-10-10 `reg_bank`/`dc_removal`
 edits, job 5861 has 4/3 at nom_tt and max_ff, 9/5 at SS: `nor4_1` read-mux drivers
@@ -2159,7 +2169,9 @@ flow has no post-route repair. Fix candidates (post-route ECO upsize first):
 
 `sc_detector` back-calculates `timing_ref` to the first hit's `cur` window, which can't start before the preamble. It is ≈0.6 symbol late at high SNR (max ≈1.9) and up to 4–5 symbols at low SNR, and never early (RTL-verified against `sim/models/sc_rtl.py`, `cocotb/sc_timing_golden`, job 5810). The replay used to start there. 0x7B (reset 1) now backdates the replay by n·M; the training window is unchanged. **Open:** the SX1302 minimum preamble is unmeasured, which decides whether n=1 is enough at low SNR, and P&R timing of the extra `buf_base` add has not been run. Detail: `planning/sc-timing-ref-replay-backdate-2026-10-03.md`. Bench 2026-12-08 (`fpga-emul/tools/out_symbol_check.py`, 30 real SF7/BW250 packets): the replayed output carries the whole preamble and all payload symbols, but before it the SX1302 receives ≈3 live preamble symbols in bypass (pre-`sc_lock`) and then ≈4 ms of `psram_silence`; their effect on SX1302 detection is also unmeasured.
 
-### 59. Downstream foundational-block demonstration lacks an independent on-chip stimulus source
+### 59. Downstream foundational-block demonstration lacks an independent on-chip stimulus source — **IMPLEMENTED — keep/remove decision still owed**
+
+> **IMPLEMENTED — keep/remove decision still owed.** BRINGUP_SRC (`src/debug/bringup_src.v`, 0x10/0x11) is in the RTL, regressed (`cocotb/bringup_src`, formal `bringup_src.sby`) and in every P&R since 2026-09; the first-silicon keep/remove decision in the body has not been recorded by the user.
 
 Trouper can independently prove SPI/register access, PSRAM QPI service, and packet/IRQ control (`SC_FORCE_LOCK`), and an FPGA can drive its existing one-bit IQ inputs for frontend testing. However, `mrc_combiner` and `sd_remod` have no deterministic internal source: their normal inputs depend on successful upstream capture/replay. A failure in the frontend, PSRAM, or acquisition chain can therefore prevent a standalone first-silicon proof of the final combiner/re-modulator foundation blocks even though their dedicated `REMOD_A_I/Q` output pads are working.
 
@@ -2994,7 +3006,9 @@ job 5491 did not carry over) → `trouper_top.json` stays 65/65. **CLOSED.**
 **Found:** 2026-09-03 full `src/` RTL review; NBA precedence trace, reproduced by
 `cocotb/noise_window_edge/`.
 
-### 76. `del_rdy` warm-up off-by-one reintroduced by the #72 read-burst split — one garbage delayed sample per warm-up
+### 76. `del_rdy` warm-up off-by-one reintroduced by the #72 read-burst split — one garbage delayed sample per warm-up — **FIXED 2026-12-10**
+
+> **FIXED 2026-12-10.** `del_read_done_now` is anchored on `sub==46 && qpi_step` (the cycle that issues `del_valid <= del_rdy`). `test_first_del_valid_pair_is_real` saw pair 0 = (0,0) unwritten slot on the old RTL; all pairs are true M-sample delays now. Also closes #78(a). Regression clean: 62 core suites (job 9789) + padring (job 9790); new tests fail on the old RTL (job 9788).
 
 The uncommitted #72 change moved `del_read_done_now` to `sub==44` but
 `del_valid <= del_rdy` to `sub==46`, so the Nth warm-up transaction's
@@ -3005,7 +3019,9 @@ forbids; formal `a_del_valid_needs_rdy` does not catch it. Fix: anchor on
 
 **Found:** 2026-10-01 `src/` RTL review.
 
-### 77. `PSRAM_RD_TRIM` (0x7A) is unbounded and not packet-gated — values ≥7 overrun every replay sample
+### 77. `PSRAM_RD_TRIM` (0x7A) is unbounded and not packet-gated — values ≥7 overrun every replay sample — **PARTLY FIXED + WAIVER 2026-12-10**
+
+> **PARTLY FIXED + WAIVER 2026-12-10.** Fixed: 0x7A is write-gated `!packet_active`, and mid-packet writes to 0x77/0x78/0x7A/0x7B now set `CFG_WR_REJECTED` (also that half of #89). **Waiver (needs user sign-off):** the value is not clamped, so trim ≥ 7 still overruns every replay sample; accepted as a documented bring-up hazard (Register Map 0x7A) so the larger values stay usable for capture-only/debug reads.
 
 Replay burst = 58 + trim sub-cycles vs a 64-clock sample period, so trim ≥7
 makes every `S_REPLAY` capture a `SAMPLE_SKIP`; capture-mode (46 + trim) eats
@@ -3014,7 +3030,9 @@ the debug-read margin. The register is writable mid-packet. Fix: clamp in
 
 **Found:** 2026-10-01 `src/` RTL review.
 
-### 78. `QPI_CLK_DIV > 1` (FPGA bring-up) breaks warm-up, the SCK-quiet guard, and the capture budget
+### 78. `QPI_CLK_DIV > 1` (FPGA bring-up) breaks warm-up, the SCK-quiet guard, and the capture budget — **PARTLY FIXED + WAIVER 2026-12-10**
+
+> **PARTLY FIXED + WAIVER 2026-12-10.** (a) fixed with #76 (`qpi_step`-qualified warm-up count). **Waiver (needs user sign-off):** (b) the SCK-quiet guard and (c) the capture budget are still broken at `QPI_CLK_DIV > 1`; not fixed, only documented on the parameter as debug-port-only. Silicon is built with DIV=1, so this only constrains FPGA bring-up configurations.
 
 (a) `del_read_done_now` isn't `qpi_step`-qualified, so `del_cnt` advances DIV×
 per transaction; (b) the one-cycle `sck_stop` expires before the `sub24` step,
@@ -3025,7 +3043,9 @@ DIV>1 is debug-port-only; document that on the parameter.
 
 **Found:** 2026-10-01 `src/` RTL review.
 
-### 79. `psram_sio_in_q` negedge capture samples on the PSRAM's own data-launch edge — hold dependency, unconstrained
+### 79. `psram_sio_in_q` negedge capture samples on the PSRAM's own data-launch edge — hold dependency, unconstrained — **WAIVER 2026-12-10 — not closed**
+
+> **WAIVER 2026-12-10 — not closed.** The comments are corrected (capture is the falling edge, a full cycle after launch; the same-edge new nibble is a hold race). The signoff SDC does check that race (`-clock_fall -min 2.0` on the SIO inputs), but with **zero pad/PCB delay as a placeholder**, so the STA pass does not prove silicon margin. **Waiver (needs user sign-off):** accept on the datasheet tACLK_min = 2 ns, and confirm on the PSRAM board bench (arriving ~2026-12-14); tied to #69/#72.
 
 APS6404L §11.1: read data is valid tACLK after SCK **falling**; with
 `PSRAM_SCK_OUT = sck_en_q & clk` that is `negedge clk`, the same edge the new
@@ -3036,7 +3056,9 @@ after SCK rises") and `psram_buf_ctrl.v:206` ("bare pad wire") are wrong.
 
 **Found:** 2026-10-01 `src/` RTL review.
 
-### 80. `src/top/trouper_top_*_experiment.v` are stale against the current `psram_buf_ctrl`
+### 80. `src/top/trouper_top_*_experiment.v` are stale against the current `psram_buf_ctrl` — **CLOSED 2026-12-10**
+
+> **CLOSED 2026-12-10.** The `trouper_top_*_experiment.v` tops and their configs no longer exist in `src/`.
 
 The four experiment tops leave `rd_wait_trim` unconnected (X in sim, `sub`
 FSM goes X) and lack the negedge `sio_in` register, so read capture is

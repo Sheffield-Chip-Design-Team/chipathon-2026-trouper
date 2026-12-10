@@ -91,6 +91,7 @@ module training_acc (
 
     reg [31:0] sample_count;
     reg [31:0] acc_start, acc_end;
+    wire       in_window = (sample_count - acc_start) <= (acc_end - acc_start);
     reg        armed;
 
     assign training_armed = armed;
@@ -410,7 +411,9 @@ module training_acc (
 
             // Trigger TDM on iq_valid within window when idle.
             if (armed && (sc_lock || noise_mode_r || blk_mode) && iq_valid && !tdm_active &&
-                    sample_count >= acc_start && sample_count <= acc_end &&
+                    // Modular window test (Open Risks #87): wrap-safe across the
+                    // 2^32 sample-counter wrap (~2.4 h), like pcfsm/psram/sc.
+                    in_window &&
                     !training_done) begin
                 // Unfiltered: every sample is its own group (box_ph stays 0,
                 // first=1, rnd ignored via filt_on=0 -> load x).

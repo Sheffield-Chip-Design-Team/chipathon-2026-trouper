@@ -471,10 +471,14 @@ module trouper_top #(
         end else begin
             psram_sio_out_q <= psram_sio_out_c;
             psram_sio_oe_q  <= psram_sio_oe_c;
-            // APS6404L read data is launched after SCK rises (tACLK up to
-            // 5.5 ns).  Capture in the middle of the high phase rather than
-            // racing it at that same rising edge; u_psram consumes this
-            // registered nibble on the following posedge.
+            // APS6404L read data is launched tACLK (2.0-5.5 ns) after SCK
+            // FALLS (datasheet 11.1), and PSRAM_SCK = sck_en_q & clk falls on
+            // this same negedge: this flop captures the nibble launched on the
+            // PREVIOUS falling edge, a full cycle later.  The same-edge new
+            // nibble is a hold race won only because pad-out + board + tACLK
+            // (>= 2 ns) + pad-in exceeds this flop's clock insertion; the
+            // signoff SDC's -clock_fall -min 2.0 input delay checks it (Open
+            // Risks #79/#69).  u_psram consumes the nibble on the next posedge.
             psram_sio_in_q  <= PSRAM_SIO_IN;
             psram_ce_n_q    <= psram_ce_n_c;
             psram_sck_en_q  <= psram_sck_en_c;
@@ -640,6 +644,10 @@ module trouper_top #(
     wire signed [7:0] psram_del_i0, psram_del_q0;  // branch 0, N-sample delayed
     wire              psram_del_valid;               // pulses when cur/del pair ready
     wire        sc_lock;    // declared here to avoid forward-reference; driven by u_sc
+    // Driven by the Stage 7 packet FSM below; declared here because u_sc's
+    // sc_clr and the noise-trigger qualification use it (Icarus rejects a net
+    // used before its declaration).
+    wire        packet_active;
     wire        sc_lock_natural_pulse;
     wire        rb_sc_force_lock; // manual SC lock override (SC_FORCE_LOCK 0x19); declared here to avoid forward-reference
     wire        rb_rx_hold;       // RX_HOLD (0x1A[0]); declared here to avoid forward-reference
@@ -680,7 +688,14 @@ module trouper_top #(
         // #43, planning/mcp-config-settle-gate-design.md).
         // BLIND_EN holds it cleared too: blind mode has no packet context,
         // and sc_clr also overrides SC_FORCE_LOCK / ARRAY_ACQ peer locks.
-        .sc_clr         (packet_done_pulse | rb_rx_hold | rb_blind_en),
+        // (packet_active && !sc_lock) -- Open Risks #85: once a packet is
+        // running, sc_lock only drops if RX_HOLD cleared it mid-packet; keep
+        // the detector cleared until packet_end so releasing RX_HOLD early
+        // cannot lock a second time inside the same packet.  Every lock path
+        // raises sc_lock before pcfsm raises packet_active, so a normal
+        // packet never sees this term.
+        .sc_clr         (packet_done_pulse | rb_rx_hold | rb_blind_en |
+                         (packet_active && !sc_lock)),
         .sc_lock_force  (rb_sc_force_lock),
         .sc_lock_sync   (array_peer_lock_pulse),
         .sc_lock        (sc_lock),
@@ -723,10 +738,7 @@ module trouper_top #(
     wire [17:0]        n_acc;
     wire               training_armed;
     wire               rb_noise_trig;    // firmware-triggered noise measurement pulse
-    // Declared here (driven by the Stage 7 packet FSM below) because the
-    // noise-trigger qualification above needs it; Icarus rejects a net that
-    // is used before its declaration.
-    wire               packet_active;
+    // packet_active is declared with sc_lock above (u_sc's sc_clr uses it).
     // A noise window is an idle-only operation.  It cannot replace either an
     // in-flight training window or a packet whose training window has already
     // completed: in the latter case re-arming would overwrite the Z snapshot
