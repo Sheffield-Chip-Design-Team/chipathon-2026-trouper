@@ -1,5 +1,22 @@
 # pnr_32m_scoped_v25_b6_signoff.sdc
 # ============================================================================
+# v34 (2026-12-10) -- TT-SIGNOFF TRIM.  The test chip signs off at nom/min/max
+#   TT setup + hold at all corners (SS is context only, Open Risks #1).  Only
+#   the six multicycle groups that TT single-cycle timing actually needs are
+#   kept: paced_dsp, tacc_accumulate, timing_ref_hits, timing_ref_config,
+#   training_operand, pcfsm_quasi_static.  The other ten (sc_quasi_static,
+#   sc_prefilter, pcfsm_latched_timing_ref, pcfsm_mval, pcfsm_mval_write,
+#   training_window, iq_samp_cnt, pcfsm_tick_decrement, psram_barrel_shift,
+#   regbank_write) are commented out below with a "# TRIM-TT" prefix, so STA
+#   now checks those paths single-cycle.  Evidence (9 corners, jobs 9835/9836):
+#   P&R 9813 nom_tt +1.75, min_tt +2.67, max_tt +0.66 ns; P&R 9823 +3.68 /
+#   +4.13 / +3.02 ns; no path < 0.5 ns at max_tt on either; hold identical to
+#   the full set (worst +0.106 ns FF).  pcfsm_quasi_static was first dropped
+#   (passed on 9813) and restored after 9823 failed TT by -1.86 ns on
+#   rb_sf_cfg -> acq_cnt: the needed set is route-dependent.  The P&R
+#   SDC (pnr_32m_scoped_v25_b6.sdc) still carries the full set -- it only
+#   steers optimisation, and changing it re-rolls routing.  Re-check on every
+#   promoted run: the margins are route-dependent.  Open Risks #43.
 # SIGNOFF-ONLY SDC.  This is pnr_32m_scoped_v25_b6.sdc (the P&R SDC) plus the
 # marked signoff-only additions v28..v33:
 #   v28 (2026-08-27) -- the `tacc_accumulate` exception group.
@@ -146,8 +163,8 @@ set sc_boundary_regs [get_cells -of_objects \
         u_sc.eval_busy u_sc.mul_start u_sc.eval_sample_mark[*] \
         u_sc.acc_ci0[*] u_sc.acc_cq0[*] u_sc.acc_E0cur[*] u_sc.acc_E0del[*]}] \
     -filter {ref_name =~ *dff*}]
-set_multicycle_path 3 -setup -through $sc_qs_srcs -to $sc_boundary_regs
-set_multicycle_path 2 -hold  -through $sc_qs_srcs -to $sc_boundary_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -through $sc_qs_srcs -to $sc_boundary_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -through $sc_qs_srcs -to $sc_boundary_regs
 
 # EXPLORATORY (2026-12-10, planning/sc-prefilter-study-2026-12-09.md): SC_FILT
 # (0x1B[2]) channel prefilter. rb_sc_filt, like rb_sample_shift/rb_bw_sel, is
@@ -161,8 +178,8 @@ set sc_filt_regs [get_cells -of_objects \
         u_sc.tdm_a_r[*] u_sc.tdm_b_r[*] \
         u_sc.box_ci[*] u_sc.box_cq[*] u_sc.box_di[*] u_sc.box_dq[*]}] \
     -filter {ref_name =~ *dff*}]
-set_multicycle_path 3 -setup -through $sc_filt_srcs -to $sc_filt_regs
-set_multicycle_path 2 -hold  -through $sc_filt_srcs -to $sc_filt_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -through $sc_filt_srcs -to $sc_filt_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -through $sc_filt_srcs -to $sc_filt_regs
 #
 # v21 = v20 + three missed rb_* -> derived-register cones scoped (Open Risk
 #   #39), plus the pcfsm timeout-register relaxation narrowed from a blanket
@@ -234,8 +251,8 @@ set_multicycle_path 2 -hold  -through $pcfsm_qs_srcs -to $pcfsm_timeout_regs
 # this exception is honest: the source genuinely cannot arrive with a
 # different value mid-relaxation-window.
 set pcfsm_lat_timing_ref [get_nets -hierarchical {u_pcfsm.lat_timing_ref[*]}]
-set_multicycle_path 3 -setup -through $pcfsm_lat_timing_ref -to $pcfsm_timeout_regs
-set_multicycle_path 2 -hold  -through $pcfsm_lat_timing_ref -to $pcfsm_timeout_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -through $pcfsm_lat_timing_ref -to $pcfsm_timeout_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -through $pcfsm_lat_timing_ref -to $pcfsm_timeout_regs
 
 # v24: u_pcfsm.M_val -> {acq_timeout_q, wpend_timeout_q} (Open Risk #40's
 # "M_val not itself explicitly scoped" residual, confirmed as the new worst
@@ -250,8 +267,8 @@ set_multicycle_path 2 -hold  -through $pcfsm_lat_timing_ref -to $pcfsm_timeout_r
 # only M_val's), which is why the existing $pcfsm_qs_srcs -through list (rb_*
 # nets) never matched it.
 set pcfsm_mval [get_nets -hierarchical {u_pcfsm.M_val[*]}]
-set_multicycle_path 3 -setup -through $pcfsm_mval -to $pcfsm_timeout_regs
-set_multicycle_path 2 -hold  -through $pcfsm_mval -to $pcfsm_timeout_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -through $pcfsm_mval -to $pcfsm_timeout_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -through $pcfsm_mval -to $pcfsm_timeout_regs
 
 # v27: rb_sf_cfg -> u_pcfsm.M_val itself (Open Risk #46/1117sq-margin follow-up,
 # job 4501: SS worst path -22.25 ns, `rb_sf_cfg[3]` -> clkinv/nand4/nand2/nor4
@@ -278,8 +295,8 @@ set_multicycle_path 2 -hold  -through $pcfsm_mval -to $pcfsm_timeout_regs
 # write side. Not yet re-run post-change -- see mcp_audit_manifest.json entry.
 set pcfsm_mval_regs [get_cells -of_objects \
     [get_nets -hierarchical {u_pcfsm.M_val[*]}] -filter {ref_name =~ *dff*}]
-set_multicycle_path 3 -setup -through $pcfsm_qs_srcs -to $pcfsm_mval_regs
-set_multicycle_path 2 -hold  -through $pcfsm_qs_srcs -to $pcfsm_mval_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -through $pcfsm_qs_srcs -to $pcfsm_mval_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -through $pcfsm_qs_srcs -to $pcfsm_mval_regs
 
 # v21: rb_tacc_window_syms -> u_tacc.acc_start/acc_end. Same arithmetic shape
 # as the pcfsm block above (a fast operand -- timing_ref or sample_count --
@@ -291,8 +308,8 @@ set tacc_qs_srcs [get_nets -hierarchical {rb_tacc_window_syms* rb_sf_cfg* rb_sam
 set tacc_window_regs [get_cells -of_objects \
     [get_nets -hierarchical {u_tacc.acc_start[*] u_tacc.acc_len[*] u_tacc.blk_next[*]}] \
     -filter {ref_name =~ *dff*}]
-set_multicycle_path 3 -setup -through $tacc_qs_srcs -to $tacc_window_regs
-set_multicycle_path 2 -hold  -through $tacc_qs_srcs -to $tacc_window_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -through $tacc_qs_srcs -to $tacc_window_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -through $tacc_qs_srcs -to $tacc_window_regs
 
 # v25_b6 + blind (2026-12-09, job 9758): quasi-static config -> training_acc
 # operand registers. rb_tacc_filt / rb_blind_en (0x27[5]/[4], new with blind
@@ -369,8 +386,8 @@ set_multicycle_path 2 -hold  -to $tacc_acc_regs
 set iq_samp_cnt_regs [get_cells -of_objects \
     [get_nets -hierarchical {iq_samp_cnt[*]}] \
     -filter {ref_name =~ *dff*}]
-set_multicycle_path 3 -setup -to $iq_samp_cnt_regs
-set_multicycle_path 2 -hold  -to $iq_samp_cnt_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -to $iq_samp_cnt_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -to $iq_samp_cnt_regs
 # ==== end v29 signoff-only block ====
 
 # ==== v30 (2026-08-27) -- SIGNOFF-ONLY, present in this file, absent in the P&R SDC ====
@@ -405,8 +422,8 @@ set_multicycle_path 2 -hold  -to $iq_samp_cnt_regs
 # reset (v:135-137) -> a bare `-to` is honest (v18 bshift_regs / v28/v29
 # precedent). SIGNOFF-ONLY for the same reason as v28/v29: the P&R netlist
 # stays the job-5105 build with these paths conservatively single-cycle.
-set_multicycle_path 3 -setup -to $pcfsm_timeout_regs
-set_multicycle_path 2 -hold  -to $pcfsm_timeout_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 3 -setup -to $pcfsm_timeout_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -hold  -to $pcfsm_timeout_regs
 # ==== end v30 signoff-only block ====
 
 # v21: rb_sc_hits_req -> timing_ref (inside u_sc, but the destination net
@@ -490,8 +507,8 @@ set_multicycle_path 2 -hold  -through $timing_ref_cfg_srcs -to $timing_ref_reg
 set bshift_regs [get_cells -of_objects \
     [get_nets -hierarchical {u_psram.del_n_r[*] u_psram.del_offset_r[*]}] \
     -filter {ref_name =~ *dff*}]
-set_multicycle_path 2 -setup -to $bshift_regs
-set_multicycle_path 1 -hold  -to $bshift_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -setup -to $bshift_regs
+# TRIM-TT 2026-12-10: set_multicycle_path 1 -hold  -to $bshift_regs
 #
 # SCOPED honest multicycle — v10 (adds paced u_comb).
 #
@@ -667,29 +684,22 @@ set_multicycle_path 2 -hold  -through $paced_nets
 # the CE-latched bus nets (precisely the write decode into u_rb; does NOT touch
 # u_rb's quasi-static config outputs, which stay single-cycle).
 set rb_write_bus [get_nets {rb_we rb_addr[*] rb_wdata[*]}]
-set_multicycle_path 2 -setup -through $rb_write_bus
-set_multicycle_path 1 -hold  -through $rb_write_bus
+# TRIM-TT 2026-12-10: set_multicycle_path 2 -setup -through $rb_write_bus
+# TRIM-TT 2026-12-10: set_multicycle_path 1 -hold  -through $rb_write_bus
 
 # MCP audit contract.  mcp_audit.tcl sources this SDC and reads these named
 # collections; do not make a new set_multicycle_path without adding its group
 # to mcp_audit_manifest.json and this table.
+# v34 (2026-12-10): table cut to the six groups kept for TT signoff. Removed
+# groups are listed in mcp_audit_manifest.json "removed_groups" (rows cannot be
+# commented out here: "#" is not a comment inside a braced Tcl list).
 set mcp_audit_groups {
-    {sc_quasi_static          3 2 sc_qs_srcs           sc_boundary_regs}
-    {sc_prefilter             3 2 sc_filt_srcs         sc_filt_regs}
     {pcfsm_quasi_static       3 2 pcfsm_qs_srcs        pcfsm_timeout_regs}
-    {pcfsm_latched_timing_ref 3 2 pcfsm_lat_timing_ref pcfsm_timeout_regs}
-    {pcfsm_mval               3 2 pcfsm_mval           pcfsm_timeout_regs}
-    {pcfsm_mval_write         3 2 pcfsm_qs_srcs        pcfsm_mval_regs}
-    {training_window          3 2 tacc_qs_srcs         tacc_window_regs}
     {training_operand         3 2 tacc_opnd_srcs       tacc_opnd_regs}
     {tacc_accumulate          3 2 {}                   tacc_acc_regs}
-    {iq_samp_cnt              3 2 {}                   iq_samp_cnt_regs}
-    {pcfsm_tick_decrement     3 2 {}                   pcfsm_timeout_regs}
     {timing_ref_hits          3 2 timing_ref_hits_srcs timing_ref_reg}
     {timing_ref_config        3 2 timing_ref_cfg_srcs  timing_ref_reg}
-    {psram_barrel_shift       2 1 {}                   bshift_regs}
     {paced_dsp                3 2 paced_nets           {}}
-    {regbank_write            2 1 rb_write_bus         {}}
 }
 
 # SPI master, IRQ controller, JTAG TAP stay at MCP=1.
