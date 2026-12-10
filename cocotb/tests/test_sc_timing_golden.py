@@ -10,6 +10,8 @@ tap plus AWGN, AGC'd to ~40 counts rms and rounded to int8. Driven at
 production cadence: iq_valid once per 64 clocks, then cur/del + delayed_valid
 44 clocks later (the psram_buf_ctrl delay-line latency), del = the same branch
 M samples earlier (zero before the stream starts).
+
+SNR convention: snr_db is full-band at 500 kS/s (white noise over +-250 kHz). LoRa/SX1302 in-channel SNR = snr_db + 3 dB at BW250, + 6 dB at BW125 (2026-12-09 audit, fpga-emul/TODO.md).
 """
 import numpy as np
 import cocotb

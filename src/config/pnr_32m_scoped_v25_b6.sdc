@@ -250,6 +250,22 @@ set tacc_window_regs [get_cells -of_objects \
 set_multicycle_path 3 -setup -through $tacc_qs_srcs -to $tacc_window_regs
 set_multicycle_path 2 -hold  -through $tacc_qs_srcs -to $tacc_window_regs
 
+# v25_b6 + blind (2026-12-09, job 9758): quasi-static config -> training_acc
+# operand registers. rb_tacc_filt / rb_blind_en (0x27[5]/[4], new with blind
+# mode) and rb_bw_sel / rb_sample_shift select the boxcar operand path
+# (training_acc opnd(): filt_on, sample_shift) feeding mulA_ext/mulB_ext and the
+# raw_*_s group sums. All are host-written only under RX_HOLD (Firmware Spec 3a,
+# blind_set / pi_blind_host.py), same honest quasi-static class as tacc_qs_srcs.
+# Job 9758 showed the paced_nets -through u_tacc.* blanket silently missing
+# these arcs once synthesis left no named u_tacc net on them (TT -12 ns,
+# SS -63 ns, false), so they get their own -through/-to scope.
+set tacc_opnd_srcs [get_nets -hierarchical {rb_tacc_filt* rb_blind_en* rb_bw_sel* rb_sample_shift*}]
+set tacc_opnd_regs [get_cells -of_objects \
+    [get_nets -hierarchical {u_tacc.mulA_ext[*] u_tacc.mulB_ext[*] u_tacc.raw_i*_s[*] u_tacc.raw_q*_s[*]}] \
+    -filter {ref_name =~ *dff*}]
+set_multicycle_path 3 -setup -through $tacc_opnd_srcs -to $tacc_opnd_regs
+set_multicycle_path 2 -hold  -through $tacc_opnd_srcs -to $tacc_opnd_regs
+
 # NOTE (2026-08-27): three more paced/idle-bound cones -- the training_acc
 # Zpair_i*/Zpair_q*/Zdiag_* accumulate recurrence (group tacc_accumulate, v28),
 # dcr_valid -> iq_samp_cnt[*] (group iq_samp_cnt, v29), and the packet_ctrl_fsm
@@ -485,6 +501,7 @@ set mcp_audit_groups {
     {pcfsm_mval               3 2 pcfsm_mval           pcfsm_timeout_regs}
     {pcfsm_mval_write         3 2 pcfsm_qs_srcs        pcfsm_mval_regs}
     {training_window          3 2 tacc_qs_srcs         tacc_window_regs}
+    {training_operand         3 2 tacc_opnd_srcs       tacc_opnd_regs}
     {timing_ref_hits          3 2 timing_ref_hits_srcs timing_ref_reg}
     {timing_ref_config        3 2 timing_ref_cfg_srcs  timing_ref_reg}
     {psram_barrel_shift       2 1 {}                   bshift_regs}

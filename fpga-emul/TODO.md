@@ -594,3 +594,46 @@ MOSI/MISO to the ChipKit SPI header, GPIO25 (pin 22) <- R11 IRQ, GND).
   fine to ~10 Hz; SF9/BW125 loses ~half the gain at 4 Hz (best W=8,K=2), near one antenna
   by 40 Hz. Shorter W does not help. Use K=4 SF7-8, K=2 SF9+. Inter-front-end LO offset
   would look like Doppler -> the four SX1257 must share a reference (confirmed: shared on the test board).
+- Blind output -> sd_remod (cycle model, tools/blind_remod_check.py, remod_check.txt): no
+  remod instability in any case incl. 0 dBFS input / 76 % of samples over -3 dBFS
+  (CIFF3 saturating integrators); backoff 1 vs 0 only matters under overdrive. Real issue
+  is gain staging: full-scale blind W saturates the combiner at input rms >= 64 codes,
+  weak inputs sit at -15..-21 dBFS -> host must set W scale / post-gain (Firmware Spec 3a.6).
+  SQNR metric is a relative (interpolator-limited) check for collapse, not a noise figure.
+- Clipping cost in PER (tools/blind_clip_per.py + tools/grlora.py, gr-lora_sdr coded SF7/BW250
+  CR4/5+CRC, 60 pkts/point, rf_results/blind_snr/clip_per.txt): NONE measurable. Chip (sat8)
+  PER == float ideal within 1 packet at every point, incl. 29 % input clipping + 49 % combiner
+  saturation (rms 127, +10 dB -> PER 0). LoRa is constant-envelope + FFT-demod, so hard
+  limiting keeps the phase. Gain staging only matters for the downstream SX1302's AGC.
+  Remod 'beating' ideal explained: (1) gr-lora_sdr frame_sync decimates by fs/bw with no
+  filter, so out-of-channel noise aliased in (~3 dB); decode now channel-filters to +-BW/2
+  first (old run kept as clip_per_nofilt.txt). (2) Residual gap is alignment: the same float
+  output delayed 0/0.25/0.5/0.75/1 sample gives PER 0.58/0.50/0.45/0.43/0.38 at -12 dB, so
+  gr-lora's low-SNR sync is sample-alignment sensitive by ~+-0.1 PER and the remod delay just
+  lands on a better phase. Compare paths only at matched alignment / many packets.
+- SNR-convention audit (2026-12-09). LoRa/SX1302 convention = signal over noise in the channel BW.
+  Consistent: rf_to_fpga.add_awgn (sc_lock_snr, sc_thr_sweep, sc_hits_sweep, synth_sweep),
+  blind_snr_sweep.make_stream / blind_host_emul, sim/tests/run_ber (chip rate). Own demod
+  (lora_sym.to_chip_rate) low-passes at 0.55*BW before decimating, so blind SER results stand.
+  Full-band at 500 kS/s (in-channel = label +3 dB BW250, +6 dB BW125): cocotb sc_timing_golden,
+  sc_sample_count, test_remod_lora THRESH_DB (both BWs ~ -12 dB in-channel at SF7, which is
+  why BW125 looked 3 dB 'better'), sim/sims/risk84_degradation.py (stated in its doc; paired
+  comparisons unaffected). Full-band at 32 MS/s (+21 dB BW250 / +24 dB BW125): cocotb
+  iq_capture.fan_out_branches (SNR_DB env; default off, no documented results use it).
+  FPGA injector noise (axi_inj_ctrl CHn_NOISE) is NOT AWGN: Q == I exactly (byte-swap sums the
+  same nibbles), 1-bit LFSR step per sample -> coloured (lag-1 rho 0.57, lag-4 0.75), in-channel
+  power +2.0 dB (BW250) / +4.1 dB (BW125) vs white. run_replay_sweep 'snr_db' label is ~14 dB
+  off (nominal 0 dB = 13.8 dB full-band). Only used for functional/health runs so far.
+  FIXED 2026-12-09: 32-bit LFSR (x^32+x^22+x^2+x+1) stepped 32x/sample, I = nibble-sum of
+  [15:0], Q of [31:16] -> white, I/Q independent (model: lag-1 rho 0.001, I/Q corr -0.002,
+  in-band fraction 0.250/0.501). tb_axi_inj_loop has a bit-exact golden; job 9764 4/4 inj sims
+  PASS. Bitstream arty_dsp_emul_ddr_quad_noisefix.bit. Scale unchanged: per-component rms
+  9.22*scale/32 LSB. Convention notes added to the cocotb/sim docstrings + backdate doc.
+  Consequence: the SC detector correlates raw 500 kS/s samples (no channel filter), so it
+  tracks FULL-BAND SNR. Bench (in-channel) confirms: reset SC_THR 460 locks SF7/BW250 at
+  0 dB but SF7/BW125 not until +2 dB; tuned thresholds differ 2x (82 vs 41). A channel
+  prefilter on the SC path (cf. TACC_FILT boxcar) could buy ~+1.5 dB (BW250) / ~+3 dB (BW125)
+  (square-law estimate) -> MODELLED: planning/sc-prefilter-study-2026-12-09.md (box +2 dB at
+  BW125, +0.3 at BW250; ideal +3 / +1). Bench bitstream rebuilt: arty_dsp_emul_ddr_quad_noisefix.bit
+  (WNS +1.27 ns), not yet loaded.
+

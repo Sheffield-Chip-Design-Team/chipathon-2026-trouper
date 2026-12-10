@@ -1,7 +1,8 @@
 """Paired, quantized SC acquisition study for the single Risk #84 capture gap.
 
 Run from the repo root: python3 -m sim.sims.risk84_degradation --output DIR
-SNR is signal/noise power at the selected SC antenna's 500 kS/s input.
+SNR is signal/noise power at the selected SC antenna's 500 kS/s input (full-band;
+in-channel LoRa SNR = +3 dB at BW250, +6 dB at BW125).
 This measures acquisition before an eight-symbol preamble ends, not decoder PER.
 """
 from __future__ import annotations

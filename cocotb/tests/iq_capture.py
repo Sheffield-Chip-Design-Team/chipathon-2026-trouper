@@ -163,7 +163,10 @@ def fan_out_branches(x, n_branches=4, snr_db=None, channels=None,
     delays   : legacy integer per-branch sample delay (used only if channels
                is None) — equivalent to a single unit tap at that delay.
     snr_db   : noise power vs the CLEAN input power, identical sigma on every
-               branch so fading -> per-antenna SNR spread. None = noiseless.
+               branch. Added at the 32 MS/s chip rate, so it is full-band over
+               32 MHz: in-channel (LoRa) SNR = snr_db + 21 dB (BW250) / +24 dB (BW125).
+               Same sigma on every branch, so fading -> per-antenna SNR spread.
+               None = noiseless.
     """
     rng = np.random.default_rng(seed)
 

@@ -112,6 +112,8 @@ def main():
     p.add_argument("--capture-start", type=int,
                    help="start index after resampling; use a guarded preamble window")
     p.add_argument("--settle-ms", type=float, default=50.0)
+    # NOT in-channel SNR: injector noise scale = 32*10^(-snr/20); nominal 0 dB is
+    # ~13.8 dB full-band vs a 64-peak capture (2026-12-09 audit, fpga-emul/TODO.md).
     p.add_argument("--snr-db", default="0,5,10,15,20",
                    help="comma-separated nominal SNR stress points in dB; negative values allowed")
     p.add_argument("--gain-db", default="0,3,6",

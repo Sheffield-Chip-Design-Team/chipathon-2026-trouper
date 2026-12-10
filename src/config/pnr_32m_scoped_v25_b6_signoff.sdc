@@ -277,6 +277,22 @@ set tacc_window_regs [get_cells -of_objects \
 set_multicycle_path 3 -setup -through $tacc_qs_srcs -to $tacc_window_regs
 set_multicycle_path 2 -hold  -through $tacc_qs_srcs -to $tacc_window_regs
 
+# v25_b6 + blind (2026-12-09, job 9758): quasi-static config -> training_acc
+# operand registers. rb_tacc_filt / rb_blind_en (0x27[5]/[4], new with blind
+# mode) and rb_bw_sel / rb_sample_shift select the boxcar operand path
+# (training_acc opnd(): filt_on, sample_shift) feeding mulA_ext/mulB_ext and the
+# raw_*_s group sums. All are host-written only under RX_HOLD (Firmware Spec 3a,
+# blind_set / pi_blind_host.py), same honest quasi-static class as tacc_qs_srcs.
+# Job 9758 showed the paced_nets -through u_tacc.* blanket silently missing
+# these arcs once synthesis left no named u_tacc net on them (TT -12 ns,
+# SS -63 ns, false), so they get their own -through/-to scope.
+set tacc_opnd_srcs [get_nets -hierarchical {rb_tacc_filt* rb_blind_en* rb_bw_sel* rb_sample_shift*}]
+set tacc_opnd_regs [get_cells -of_objects \
+    [get_nets -hierarchical {u_tacc.mulA_ext[*] u_tacc.mulB_ext[*] u_tacc.raw_i*_s[*] u_tacc.raw_q*_s[*]}] \
+    -filter {ref_name =~ *dff*}]
+set_multicycle_path 3 -setup -through $tacc_opnd_srcs -to $tacc_opnd_regs
+set_multicycle_path 2 -hold  -through $tacc_opnd_srcs -to $tacc_opnd_regs
+
 # ==== v28 (2026-08-27) -- SIGNOFF-ONLY, present in this file, absent in the P&R SDC ====
 # training_acc Zpair_i*/Zpair_q*/Zdiag_* accumulate recurrence.
 # training_acc's 32-bit accumulator outputs are wired straight through to
@@ -646,6 +662,7 @@ set mcp_audit_groups {
     {pcfsm_mval               3 2 pcfsm_mval           pcfsm_timeout_regs}
     {pcfsm_mval_write         3 2 pcfsm_qs_srcs        pcfsm_mval_regs}
     {training_window          3 2 tacc_qs_srcs         tacc_window_regs}
+    {training_operand         3 2 tacc_opnd_srcs       tacc_opnd_regs}
     {tacc_accumulate          3 2 {}                   tacc_acc_regs}
     {iq_samp_cnt              3 2 {}                   iq_samp_cnt_regs}
     {pcfsm_tick_decrement     3 2 {}                   pcfsm_timeout_regs}

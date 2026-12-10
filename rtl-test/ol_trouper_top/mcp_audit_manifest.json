@@ -111,6 +111,13 @@
       "status": "ADDED as SDC v29 (2026-08-27), signoff-SDC-only. Scopes the top-level 32-bit sample counter iq_samp_cnt[*] (trouper_top.v:171, `if (dcr_valid) iq_samp_cnt <= iq_samp_cnt + 32'd1`). Not a u_dec.* net, so paced_dsp's -through wildcard never covered it.",
       "found_via": "job 5118 (v28 signoff-only P&R): once tacc_accumulate relaxed the training_acc cone, the SS setup worst path became `_63606_/dcr_valid` -> xor2/oai/... -> `_63751_` (an iq_samp_cnt bit), WNS -15.51 ns, ~130 sibling violators.",
       "proof": "cocotb/tests/test_mcp_iq_samp_cnt_settle.py (top-level trouper_top), SGE job 5120, 3/3 PASS: (1) test_dcr_valid_single_cycle -- dcr_valid never high on two consecutive IQ_CLK edges (~40 pulses, measured min spacing 64 cycles); structurally sd_decimator_poly.v:348 sets iq_valid<=4'hf on hb2_stream_last only (zeroed every other cycle) and dc_removal.v:110 is a 1-cycle registered passthrough. (2) test_iq_samp_cnt_settle_gating -- 51 increments, every one +1 and every one on a post-dcr_valid edge, min gap 64 IQ_CLK cycles (21x the 3-cycle setup budget). (3) test_reset_mid_stream_rearm -- clears to 0 on reset between pulses and on a reset coincident with a dcr_valid delta, then re-arms and resumes under the same discipline. With no adjacent launch edge the 2-hold reference edge carries identical data, so hold is safe. The only writes to iq_samp_cnt are the async reset and the +1, so the bare `-to` endpoint scope is honest (v18 bshift_regs / v28 tacc_acc_regs precedent). Non-vacuity to be confirmed by run_mcp_audit.sh --stage route against the _signoff.sdc on the next clean routed netlist."
+    },
+    "training_operand": {
+      "setup": 3,
+      "hold": 2,
+      "min_through": 1,
+      "min_endpoint": 1,
+      "proof": "Same quasi-static class as training_window: 0x27 TACC_CFG (TACC_FILT/BLIND_EN) and BW_CFG are written only under RX_HOLD (Firmware Spec 3a; fpga-emul blind_set, tools/pi_blind_host.py). test_mcp_cfg_hold_settle.py monitors BW_CFG; adding 0x27 to its monitored set is OWED. Added after job 9758 (paced_nets -through u_tacc.* missed these arcs)."
     }
   },
   "withdrawn_groups": {

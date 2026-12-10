@@ -36,7 +36,9 @@
 //   0x20  REPLAY_CTRL WO [0] start, [1] abort; start requires live INJ_EN=0
 //   0x24  REPLAY_STAT RO [0] active [1] done [2] bad_start [3] cap_valid
 //   0x30..0x3c CHn_COEFF R/W {gain_i,gain_q}, signed Q1.15, n=0..3
-//   0x40..0x4c CHn_NOISE R/W [7:0] noise scale (roughly 1/32 LSB units)
+//   0x40..0x4c CHn_NOISE R/W [7:0] noise scale: white, I/Q independent, per-component
+//              rms = 9.22*scale/32 LSB (sum of 4 uniform nibbles; complex power
+//              170*(scale/32)^2, spread over the full 500 kHz).
 //   0x50  NOISE_SEED  R/W deterministic run seed
 // Loop extension (Mode A soak, 2026-12-07).  Defaults (0) keep the one-shot
 // replay above bit-for-bit unchanged.
@@ -322,7 +324,7 @@ module axi_inj_ctrl #(
     reg signed [15:0] coeff_q [0:3];
     reg [7:0] noise_scale [0:3];
     reg [15:0] noise_seed;
-    reg [15:0] lfsr [0:3];
+    reg [31:0] lfsr [0:3];   // x^32+x^22+x^2+x+1, 32 steps per sample
 
     function signed [7:0] approx_gauss;
         input [15:0] s;
@@ -332,9 +334,30 @@ module axi_inj_ctrl #(
             approx_gauss = $signed({1'b0, sum}) - 8'sd30;
         end
     endfunction
-    function [15:0] lfsr_next;
-        input [15:0] s;
-        begin lfsr_next = {s[14:0], s[15]^s[13]^s[12]^s[10]}; end
+    // 2026-12-09: was a 16-bit LFSR stepped ONE bit per sample with Q = byte-
+    // swapped I (same four nibbles -> Q == I exactly): coloured (lag-1 rho 0.57)
+    // and on one line in IQ. Now 32 fresh bits per sample: I from [15:0], Q
+    // from [31:16], white and independent (period 2^32-1 samples).
+    function [31:0] lfsr_next;
+        input [31:0] s;
+        integer k;
+        reg [31:0] t;
+        begin
+            t = s;
+            for (k = 0; k < 32; k = k + 1) t = {t[30:0], t[31]^t[21]^t[1]^t[0]};
+            lfsr_next = t;
+        end
+    endfunction
+    function [31:0] lfsr_seed;
+        input [15:0] seed;
+        input [1:0]  ch;
+        reg   [15:0] hi, lo, c16;
+        begin
+            c16 = {14'd0, ch};
+            hi  = ~seed ^ (16'h3c5a + c16);
+            lo  = seed ^ (16'h1d0f * (c16 + 16'd1));
+            lfsr_seed = {hi, lo};
+        end
     endfunction
     function signed [7:0] sat8;
         input signed [31:0] x;
@@ -584,7 +607,7 @@ module axi_inj_ctrl #(
             gap_index <= 32'd0;
             loop_count <= 32'd0;
             sample_count <= 32'd0;
-            for (ci = 0; ci < 4; ci = ci + 1) lfsr[ci] <= 16'h1 + ci;
+            for (ci = 0; ci < 4; ci = ci + 1) lfsr[ci] <= 32'h1 + ci;
         end else begin
             inj_valid_r <= 1'b0;
             inj_sync_r <= 1'b0;
@@ -605,22 +628,22 @@ module axi_inj_ctrl #(
                     loop_count <= 32'd0;
                     sample_count <= 32'd0;
                     for (ci = 0; ci < 4; ci = ci + 1)
-                        lfsr[ci] <= noise_seed ^ (16'h1d0f * (ci + 1));
+                        lfsr[ci] <= lfsr_seed(noise_seed, ci[1:0]);
                 end
             end else if (inj_pop) begin
                 inj_valid_r <= 1'b1;
                 if (replay_active) begin
                     mix_i = r_i0 * coeff_i[0] - r_q0 * coeff_q[0]; mix_q = r_i0 * coeff_q[0] + r_q0 * coeff_i[0];
-                    noise_i = approx_gauss(lfsr[0]) * $signed({1'b0,noise_scale[0]}); noise_q = approx_gauss({lfsr[0][7:0],lfsr[0][15:8]}) * $signed({1'b0,noise_scale[0]});
+                    noise_i = approx_gauss(lfsr[0][15:0]) * $signed({1'b0,noise_scale[0]}); noise_q = approx_gauss(lfsr[0][31:16]) * $signed({1'b0,noise_scale[0]});
                     i0_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q0_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
                     mix_i = r_i1 * coeff_i[1] - r_q1 * coeff_q[1]; mix_q = r_i1 * coeff_q[1] + r_q1 * coeff_i[1];
-                    noise_i = approx_gauss(lfsr[1]) * $signed({1'b0,noise_scale[1]}); noise_q = approx_gauss({lfsr[1][7:0],lfsr[1][15:8]}) * $signed({1'b0,noise_scale[1]});
+                    noise_i = approx_gauss(lfsr[1][15:0]) * $signed({1'b0,noise_scale[1]}); noise_q = approx_gauss(lfsr[1][31:16]) * $signed({1'b0,noise_scale[1]});
                     i1_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q1_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
                     mix_i = r_i2 * coeff_i[2] - r_q2 * coeff_q[2]; mix_q = r_i2 * coeff_q[2] + r_q2 * coeff_i[2];
-                    noise_i = approx_gauss(lfsr[2]) * $signed({1'b0,noise_scale[2]}); noise_q = approx_gauss({lfsr[2][7:0],lfsr[2][15:8]}) * $signed({1'b0,noise_scale[2]});
+                    noise_i = approx_gauss(lfsr[2][15:0]) * $signed({1'b0,noise_scale[2]}); noise_q = approx_gauss(lfsr[2][31:16]) * $signed({1'b0,noise_scale[2]});
                     i2_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q2_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
                     mix_i = r_i3 * coeff_i[3] - r_q3 * coeff_q[3]; mix_q = r_i3 * coeff_q[3] + r_q3 * coeff_i[3];
-                    noise_i = approx_gauss(lfsr[3]) * $signed({1'b0,noise_scale[3]}); noise_q = approx_gauss({lfsr[3][7:0],lfsr[3][15:8]}) * $signed({1'b0,noise_scale[3]});
+                    noise_i = approx_gauss(lfsr[3][15:0]) * $signed({1'b0,noise_scale[3]}); noise_q = approx_gauss(lfsr[3][31:16]) * $signed({1'b0,noise_scale[3]});
                     i3_r <= sat8((mix_i >>> 15) + (noise_i >>> 5)); q3_r <= sat8((mix_q >>> 15) + (noise_q >>> 5));
                     for (ci = 0; ci < 4; ci = ci + 1) lfsr[ci] <= lfsr_next(lfsr[ci]);
                     sample_count <= sample_count + 32'd1;
@@ -641,7 +664,7 @@ module axi_inj_ctrl #(
                             pass_restart_pulse <= 1'b1;
                             if (loop_reseed)       // overrides lfsr_next above
                                 for (ci = 0; ci < 4; ci = ci + 1)
-                                    lfsr[ci] <= noise_seed ^ (16'h1d0f * (ci + 1));
+                                    lfsr[ci] <= lfsr_seed(noise_seed, ci[1:0]);
                         end else begin
                             replay_active <= 1'b0;
                             replay_done <= 1'b1;

@@ -117,6 +117,13 @@ module tb_axi_inj_loop;
       if (seen[3][63:48] === 16'h0 && seen[4][63:48] === 16'h0) begin
         $display("FAIL branch0 gap has no noise"); errors = errors + 1;
       end
+      // Bit-exact noise (seed 0x1234, ch0, scale 32 -> output = approx_gauss):
+      // 32-bit LFSR stepped 32x/sample, I = gauss([15:0]), Q = gauss([31:16]).
+      // Golden from the Python model (fpga-emul/TODO.md 2026-12-09); I != Q.
+      if (seen[3][63:48] !== 16'h0afe || seen[4][63:48] !== 16'h0800) begin
+        $display("FAIL branch0 gap noise %h %h, want 0afe 0800", seen[3][63:48], seen[4][63:48]);
+        errors = errors + 1;
+      end
 
       if (syncs != 0) begin $display("FAIL inj_sync pulsed %0d times with MOD_SYNC off", syncs); errors = errors + 1; end
       // MOD_SYNC on: one inj_sync per pass, on the last sample's inj_valid.
