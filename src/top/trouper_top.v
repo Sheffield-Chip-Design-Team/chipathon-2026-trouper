@@ -258,11 +258,26 @@ module trouper_top #(
     // nibble is published on the same negedge as the SCK enable (half-cycle
     // preload); no glitch/runt since the enable only changes while clk=0.
     wire [3:0] psram_sio_out_c, psram_sio_oe_c;   // combinational from u_psram (posedge domain)
+    wire [3:0] psram_sio_out_b;                   // psram_sio_out_c via antenna-split buffers
     wire       psram_ce_n_c, psram_sck_en_c;
     reg  [3:0] psram_sio_out_q, psram_sio_oe_q;   // negedge-relaunched -> pads
     reg  [3:0] psram_sio_in_q;                    // falling-edge read capture
     reg        psram_ce_n_q, psram_sck_en_q;
     // (the negedge relaunch process is with the other clk/rst_n logic below)
+
+    // Antenna fix (2026-12-10, job 9797): u_psram's sio_out flops sit in the
+    // core ~250 um from these pad-edge negedge flops; the router ran that net
+    // as one long Metal2 trunk onto the dffnrnq D gate (0.614 um^2, PAR
+    // 463/400) with its repair diodes behind a Metal3 hop, so DRT repair
+    // could not fix it.  A buf_4 (input gate 2.204 um^2, 3.6x) is pinned next
+    // to each SIO pad by MANUAL_GLOBAL_PLACEMENTS (trouper_top.json), so the
+    // long trunk always terminates on the larger gate.  Explicit instance
+    // names (no generate) so the placement keys are bracket-free.  ASIC build
+    // only (TROUPER_ASIC_CELLS); sims/FPGA/formal see a plain wire.
+    trouper_ant_buf u_sio_ant0 (.a(psram_sio_out_c[0]), .z(psram_sio_out_b[0]));
+    trouper_ant_buf u_sio_ant1 (.a(psram_sio_out_c[1]), .z(psram_sio_out_b[1]));
+    trouper_ant_buf u_sio_ant2 (.a(psram_sio_out_c[2]), .z(psram_sio_out_b[2]));
+    trouper_ant_buf u_sio_ant3 (.a(psram_sio_out_c[3]), .z(psram_sio_out_b[3]));
 
     assign {PSRAM_SIO_3_OUT, PSRAM_SIO_2_OUT,
             PSRAM_SIO_1_OUT, PSRAM_SIO_0_OUT} = psram_sio_out_q;
@@ -469,7 +484,7 @@ module trouper_top #(
             psram_ce_n_q    <= 1'b1;
             psram_sck_en_q  <= 1'b0;
         end else begin
-            psram_sio_out_q <= psram_sio_out_c;
+            psram_sio_out_q <= psram_sio_out_b;
             psram_sio_oe_q  <= psram_sio_oe_c;
             // APS6404L read data is launched tACLK (2.0-5.5 ns) after SCK
             // FALLS (datasheet 11.1), and PSRAM_SCK = sck_en_q & clk falls on
@@ -1745,3 +1760,12 @@ endmodule
 `default_nettype wire
 
 `endif
+
+// Pad-side antenna buffer (see u_sio_ant*): large input gate on the long net.
+module trouper_ant_buf (input wire a, output wire z);
+`ifdef TROUPER_ASIC_CELLS
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 antsplit (.I(a), .Z(z));
+`else
+    assign z = a;
+`endif
+endmodule

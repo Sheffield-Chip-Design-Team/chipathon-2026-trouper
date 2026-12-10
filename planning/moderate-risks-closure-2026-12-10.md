@@ -43,19 +43,32 @@ watchdog (toggle `BLIND_EN` when no block completes) as a firmware waiver.
 | 9797 | **B**: #87 as `acc_len` | DRC/LVS/XOR 0, TT +5.45 / +0.62 ns, area −18k µm², **1 antenna net** |
 | 9800 | B + `DRT_ANTENNA_REPAIR_ITERS` 5 | same antenna net |
 | 9801 | B + iters 5 + `DRT_ANTENNA_REPAIR_MARGIN` 20 | same antenna net |
-| 9806 | B + `DRT_ANTENNA_REPAIR_JUMPER_ONLY` | running |
-| 9807 | B + `RUN_HEURISTIC_DIODE_INSERTION`, threshold 280 µm | running |
+| 9806 | B + `DRT_ANTENNA_REPAIR_JUMPER_ONLY` | worse: 5 antenna nets (worst 1.62×) |
+| 9807 | B + `RUN_HEURISTIC_DIODE_INSERTION`, threshold 280 µm | **DPL-0036** (diodes fail to legalize) |
+| 9810 | B + 2× don't-touch `buf_2` per SIO bit, unpinned | **RSZ-3006**: placer put the pair at opposite ends (460 µm middle net); don't-touch blocks wire-length repair |
+| **9813** | **B + one `buf_4` per SIO bit pinned at the pad (`MANUAL_GLOBAL_PLACEMENTS`)** | **CANDIDATE**: DRC/LVS/XOR/antenna 0; TT +4.34 / hold +0.58 ns, TT slew/cap 0/0; worst hold +0.108 ns; util 74.3 % |
 
 Synthesised size is not a predictor of routability here: A (#87 removed) is
 **+390** cells vs 9778, B is **−473**, the failing 9792 was +127.
 
-### Variant B's antenna net
+### Variant B's antenna net — FIXED in RTL (job 9813)
 
-`psram_sio_out_c[2]` (u_psram → negedge pad-relaunch flop `_70629_/D`, 295 µm),
-Metal2 partial ratio **463 / 400 (1.16×)**. DRT repair inserts a diode every
-iteration but the violation is unchanged, i.e. the diode does not land on the
-Metal2 segment charging the gate. Jobs 9806/9807 attack that segment directly.
-If both fail: B with a single-net antenna waiver, or A + host watchdog.
+`psram_sio_out_c[2]` (u_psram `sio_out` flop → negedge pad-relaunch flop
+`_70629_/D`) was routed as one ~255 µm Metal2 trunk straight onto the
+`dffnrnq` D gate (0.614 µm²): Metal2 partial ratio **463 / 400 (1.16×)**. DRT's
+diodes sat behind a Metal3 hop, so no repair setting could reach it
+(9800/9801/9806/9807).
+
+Fix (`trouper_top.v` `u_sio_ant0..3`, ASIC-only under `TROUPER_ASIC_CELLS`):
+one `buf_4` (input gate 2.204 µm², 3.6×) per SIO bit, pinned ~37 µm below each
+`PSRAM_SIO_n_OUT` pin, so the long core→pad net always ends on the larger gate.
+Sims/FPGA/formal see a plain wire (smoke job 9811: moderate_risks,
+padring_integration, psram_en_glitch, blind_mode all pass).
+`Odb.ManualGlobalPlacement` runs *after* `RepairDesignPostGPL` (step 33) in
+LibreLane 3.0.2, so wire-length repair can add its own buffers first; harmless.
+No don't-touch on the cells (9810). TT setup −1.1 ns vs 9797 (still +4.34);
+SS slew/cap 7/3 (context only); one FF max-cap −0.0035 pF on unrelated
+`_39781_/ZN` (FF only, not TT).
 
 ## Waivers recorded (need user sign-off)
 
