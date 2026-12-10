@@ -20,191 +20,6 @@ evidence, don't delete) or as new ones are found.
 
 ## Critical
 
-### 1. Chip-wide SS-corner (32 MHz, `max_ss_125C_3v00`) closure is not on production RTL
-
-The `gf180mcu_fd_sc_mcu7t5v0` FD cells fail 32 MHz timing at the slow corner.
-The current production RTL has an SS setup WNS in the **−12 to −18 ns** band
-(best **−12.11 ns**, jobs 3403/3404; 2026-07-25 runs **−14.91 ns**,
-TNS −5747 ns; **latest, and the number to quote: −17.74 ns / TNS −416.9 ns**,
-job 5279 on the A40 1675×1110 die with the debug pins — see the 2026-08-30
-update below). The decimator's
-share of that has been honestly closed (pure 3-cycle pacing + fanout fix, SS
-WNS **+8.0 ns MET**, SGE job 2149), and sc_detector/training_acc have paced
-fixes too. **Correction 2026-07-12: `ss-mcp-pacing` IS merged into `main`**
-(`git log main..ss-mcp-pacing` is empty; the decimator 3-cycle HB pacing,
-sc_detector's MCP=3 budget, and training_acc's dual-multiplier 16-step walk
-are all present in current `src/`) — the previous "lives on a branch, not
-merged" framing was stale. This does not close item 1: the same SS gap this
-entry is about is exactly what items 39/40 are still chasing on the *merged*
-RTL (cone-scoping + the newly-found `sc_detector`/`packet_active` wall).
-The one remaining genuine (non-paceable) residual, the `u_psram` QSPI control
-decode (≈ −10 to −13 ns, throughput-bound — needs a 1-cycle-ahead pipeline of
-the `state`/`sub` → `sio_out`/address cone), is analyzed but not implemented.
-The QSPI-pipeline verification contract (transaction equivalence after the
-one-`sck` displacement, handover/pad safety, sustained no-skip, and replay
-ordering) is defined in `ss-corner-decimator-pacing-closure.md` under "The
-genuine residual: `u_psram` QSPI engine"; it is required before this path can
-be treated as fixed.
-~~The config-relaxed netlist needed to carry this fix currently **fails
-detailed routing** (DRT-1231 / DRT-0073) on every floorplan tried — the
-current floorplan has no routability headroom to absorb the SDC change.~~
-**Superseded 2026-08-30:** that routing blocker was root-caused and fixed —
-diodes were stealing pin access from the `IQ_CLK` clock buffers, and
-`DIODE_PADDING: 4` clears it (item 6, item 51). Jobs 5214 and 5279 both route
-to 0 antenna / 0 DRC / clean LVS on the A40 die, so routability no longer
-gates carrying an SDC change; the remaining obstacle is the timing gap itself.
-
-**2026-08-30 update — debug-pin P&R (job 5279): SS WNS −17.74 ns / TNS −416.9 ns.**
-First full A40 P&R carrying the two-pin digital debug probes plus `ARRAY_ACQ_N`
-(`src/config/trouper_top_dbgpins.json` — since collapsed into the canonical
-`src/config/trouper_top.json`, 2026-09-01 — = the job-5214 signoff config with
-the floorplan template extended for the three pads the integrator DEF predates; the
-antenna-closure recipe — `DIODE_PADDING: 4`, `DPL_CELL_PADDING: 2`, mixed GRT/DRT
-repair, 65 % density — carried through unchanged so the two are directly
-comparable). Everything except SS setup is clean:
-
-| metric | 5214 baseline | **5279 (+ debug pins)** |
-|---|---|---|
-| SS setup WNS (`max_ss_125C_3v00`) | −16.26 ns | **−17.74 ns** |
-| SS setup TNS | −379.5 ns | **−416.9 ns** |
-| setup, `nom_tt` / `max_ff` | met | met (WNS 0 / TNS 0) |
-| hold WNS, all three corners | 0 | 0 |
-| antenna | 0 net / 0 pin | 0 net / 0 pin |
-| magic DRC / XOR / LVS | 0 / 0 / clean | 0 / 0 / clean |
-| max slew / max cap violations | — | 0 / 0 (all corners) |
-| die / utilisation | 1675×1110 / 65.0 % | 1675×1110 / 66.1 % |
-
-**The debug pins cost ≈1.5 ns of SS setup margin (−1.48 ns WNS, −37.4 ns TNS)
-for +1.1 pt utilisation, and cost nothing in DRC, LVS, antenna, hold, or DRV.**
-That is the honest price of the observability feature — small against a gap of
-this size, but it moves the wrong way and should be re-checked if the SS residual
-is ever driven close to zero. Note this is the SS figure on the **A40 1675×1110
-die**, not comparable with the −12.45 ns below (job 5122, the older 1650×1100
-`config_1650x1100_full_rect` floorplan).
-
-A companion run, **job 5276**, carried the *same* RTL (identical `VERILOG_FILES`,
-so it too has both the array-sync and the debug pads) from the `rtl-test/` config
-at **72 %** density rather than 65 %. It never completed — the flow stops at step
-54/78 (`OpenROAD.FillInsertion`) with an empty `error.log` and no `final/`, so it
-has no STA, DRC, LVS or antenna results and **must not be quoted**. Job 5279 is
-the only finished run of this feature set.
-
-**Run:** `/srv/eda/runs/timothyn-dev/lora-mimo-dbgpnr/5279/dbgpins/run`;
-log `/srv/eda/logs/timothyn-dev/job-5279.o`. **See:**
-`planning/two-pin-digital-debug-plan.md` (P&R review obligations).
-
-**2026-08-27 update — current signoff SS WNS is −12.45 ns / TNS −897 ns**
-(job 5122, `config_1650x1100_full_rect`), after the DRV closure (job 5105,
-commit `b75fed9`) and three signoff-only MCP scope-miss fixes (v28–v30,
-commit `4bf56f3`, see item 43). Those groups only correct dishonest
-single-cycle reporting — no physical change, netlist byte-identical to job
-5105. The residual is now cleanly characterized in `final/README.md`: ~140
-paths are the genuine voltage-bound paced-DSP floor (mostly `u_remod`
-OSR=64 MAC, needs ~4.5 V core — item 27 / item 44), the rest are
-quasi-static cones left as documented waivers. This does not close the
-item: 3.0 V SS still fails, and the honest-MCP obligation (item 43) is not
-fully met. **Amended 2026-08-30:** the "needs ~4.5 V core" escape in that
-sentence is no longer available — items 27 and 44 are closed as a decision:
-no split rail and no 4.5 V core. Both rails stay tied, and the only voltage
-lever left is raising **both together to ~3.5 V**, whose benefit is
-uncharacterized (the measured points are 3.0 V → −12.11 ns and 4.5 V →
-+1.96 ns on the same netlist; nothing has been run at 3.5 V). This item must
-therefore close on honest RTL/SDC work plus at most a uniform ~3.5 V bump.
-
-**Open action (documented, not scheduled):** characterise the uniform ~3.5 V
-point. It is the only voltage lever the closed rail decision leaves, and it has
-never been measured — the two known points are 3.0 V → −12.11 ns and 4.5 V →
-+1.96 ns on the same netlist, so how much of that ~14 ns swing 3.5 V actually
-buys is unknown. The cheap form is a re-time of an existing routed netlist +
-SPEF at a 3.5 V corner (the harness used for the 2026-08-14 honest-SDC probe,
-`rtl-test/ol_trouper_top/honest_sta.tcl`), not a new P&R. Until that number
-exists, no closure plan for this item should assume voltage contributes
-anything.
-
-**Blocks:** any honest chip-wide SS signoff; die-shrink work (was blocked on
-routability — that half is retired, see the strike-through above).
-
-Re-confirmed 2026-07-05 on the current 1200×1100 signoff run
-(`RUN_2026-07-05_00-56-34`, DRC=0/LVS=0): the same as-routed netlist meets
-timing outright at both a realistic-silicon corner (`tt_025C_5v00`: +9.10 ns)
-and a less-pessimistic SS point (`ss_n40C_4v50`: +3.28 ns), with zero
-re-optimization — no SS corner at 25 °C is characterized in this PDK to check
-directly. This is a corner-*policy* question (how much margin above
-"realistic operating window" tapeout should require), not a fix — the
-official `ss_125C_3v00` signoff number (−25.39 ns at this die size) still
-stands as the blocking metric until that policy is decided.
-
-2026-07-12 update: on the latest v20 runs the worst SS paths are **not**
-`u_psram` but three quasi-static `rb_*` cones the scoped SDC's `-through`
-wildcards miss (worst: `rb_sf_cfg → u_pcfsm.pkt_end_q`, −20.4 ns) — see
-item 39 for the breakdown and the v21 fix plan.
-
-**2026-07-13 re-confirmation on the item-39-fixed netlist (job 3407):**
-post-hoc OpenSTA reload of the job 3404 routed netlist (mainline, item 39's
-`packet_ctrl_fsm` write-arc fix + `M_val` cone, `config_current_signoff.json`,
-1200×1100/87.09% achieved util) — same netlist/SPEF/SDC, only the liberty
-corner swapped `ss_125C_3v00` → `ss_125C_4v50`: worst slack **−12.11 ns →
-+1.96 ns**, **TNS 0**. Zero re-optimization. Same voltage-closes-it result as
-the 2026-07-05 confirmation and the item-27 SS@4.5V precedent (+1.40 ns,
-jobs 3231/3237), now reproduced on top of the item-39 fix specifically — the
-honest single-cycle fixes and the voltage lever are independent and additive,
-not alternatives. Per the roadmap's established caveat (`area-reduction-
-roadmap.md`), this is a **reload**, not a full re-PnR *targeting* 4.5V — a
-real 4.5V-targeted signoff needs a setup-slack margin fed to the resizer or
-it under-drives (job 3235 landed −8.31 ns on a bare corner swap vs. the
-reload's +1.17 ns on the older B1 netlist); the reload only proves the
-design is closeable at 4.5V, not that a naive 4.5V P&R run will land there
-for free. `ss_125C_5v00` is not a characterized liberty corner in this PDK
-(only 1.62V/3.0V/4.5V exist for SS at both 125°C and −40°C).
-
-**2026-07-31 — first real 4.5 V-targeted full P&R closes clean (not a reload):**
-on the current signoff baseline (job 3733, `ss_125C_3v00` WNS −18.18 ns), a
-bare `ss_125C_4v50` corner-swap P&R (job 3737) still fails at −2.74 ns, but
-adding a 9 ns `PL/GRT_RESIZER_SETUP_SLACK_MARGIN` (job 3738) produces a clean
-full signoff: WNS 0.0/TNS 0 at all three `STA_CORNERS`, worst slack +3.17 ns
-at `ss_125C_4v50`, DRC 0, LVS clean, same 1200×1100 die/84.9% util. First
-time the "9 ns margin recovers the bare-swap under-drive" pattern has been
-reproduced on the current die/SDC baseline rather than an older one. Hold at
-`ff_n40C_3v60` is positive but tight (+0.164 ns) and not yet separately
-re-checked. Still a corner-policy decision, not a closed risk. See
-`planning/5v-core-voltage-strategy.md` §2026-07-31.
-
-**2026-08-14 — voltage does NOT substitute for the MCP exceptions (job 4349).**
-The 4.5 V closure (job 3738) was always measured with the scoped MCP SDC; the
-obvious follow-up question — does 4.5 V close *honestly* — had never been asked.
-Answered by reloading 3738's own routed netlist + SPEF and re-timing it under an
-MCP-free SDC derived from `pnr_32m_scoped_v25_b6.sdc` (22 `set_multicycle_path`
-statements withdrawn, async/debug false paths and all clock/IO constraints kept
-— `rtl-test/scripts/gen_honest_sdc.py`, `rtl-test/ol_trouper_top/honest_sta.tcl`):
-
-| SDC | `max_ss_125C_4v50` setup WNS | TNS | hold WNS |
-|---|---|---|---|
-| scoped v25_b6 (control) | **+3.174 ns** | 0 | +0.962 ns |
-| MCP-free (honest) | **−22.84 ns** | −5922 ns | +0.962 ns |
-
-The control reproduces job 3738's recorded +3.17 ns exactly, so the harness is
-faithful. **Conclusion: raising the core rail does not retire the multicycle
-exceptions — it is additive to them, not a replacement.** Item 43's remaining
-settling proofs are therefore unavoidable on every path, 3.0 V or 4.5 V.
-Withdrawing the MCP *hold* exceptions changed no hold slack (+0.962 ns
-unchanged at ss, +0.162 ns at ff), so nothing was being hidden on that side.
-
-Usefully, the honest violations land almost entirely inside the cones the
-exceptions already cover — worst two, traced through the netlist:
-`rb_sf_cfg[2] → u_pcfsm.acq_cnt[4]` at −22.84 ns (the `pcfsm_quasi_static` /
-`pcfsm_mval` groups) and `u_dec.hb1_stream[0] → u_dec.hb1_hold_i[3][2]` at
-−22.13 ns (`paced_dsp`, whose settling proof is already closed). That is
-evidence the exceptions are load-bearing and correctly targeted rather than
-papering over unrelated debt.
-
-**See:** `planning/ss-corner-decimator-pacing-closure.md` (Open Items),
-`planning/5v-core-voltage-strategy.md` (§2026-07-05 re-confirmation,
-§2026-07-31 full-P&R closure),
-`planning/area-reduction-roadmap.md` (§"RAISE SS ONLY" voltage probe).
-
-(Items 2 and 3 — `sc_lock` one-shot and un-clearable `IRQ_STATUS` bits —
-were fixed and verified; see Closed.)
-
 ### 43. Scoped-MCP exceptions require an independently reproducible netlist audit
 
 > **2026-12-10 TT-necessity audit (TT is the signoff target — SS waived for the test chip).** Job 9771 routed netlist, nom_tt, signoff SDC with *every* `set_multicycle_path` removed (job 9784, `rtl-test/scripts/tt_mcp_audit/`): WNS −16.55 ns, 682 endpoints, all in four groups — `paced_dsp` (decimator HB stream, −16.6), `tacc_accumulate` (Zpair/Zdiag, −11.8), the SC TDM datapath (`u_sc.tdm_*_r` → `acc_*`/`eval_E0del`, −6.7) and `training_window` (`rb_sf_cfg` → `acc_end`, −0.5). Every other group, including all quasi-static config, pcfsm, timing_ref and bshift exceptions, passes single-cycle at TT, so a silently missed quasi-static exception cannot cause a TT failure; the `rb_*` sweep (job 9782) puts the worst single-cycle config path at +14.4 ns. Correction to the `tacc_accumulate` proof: the bare `-to` scope also relaxes the arm-time zero load, which fires one cycle after a `noise_trig`/`sc_lock`/`blk_rearm` edge, so it is not settle-proven; it passes single-cycle at TT, so harmless for TT signoff.
@@ -1070,26 +885,6 @@ before any integration P&R.
 commit `095ae2e`.
 **Found:** 2026-08-28, post-implementation review of `095ae2e`.
 
-### 50. PSRAM debug data ports still bypass the proposed shared transaction arbiter
-
-`PSRAM_DBG_DATA` (`0x76`) pops through the SPI-only `spi_reg_re` strobe and
-`PSRAM_DBG_WDATA` (`0x79`) pushes directly from `spi_wr_new`. Neither event is
-derived from the accepted AHB/CSR transaction. The new AHB endpoint therefore
-cannot safely provide debug reads/writes with exactly-once semantics, and an
-SPI debug-port access can bypass Grouper priority. The existing three-bit
-`dbg_widx` also wraps after eight pushes, contradicting the documented rule
-that a ninth byte is ignored until commit.
-
-**Risk:** debug capture/writeback can tear, duplicate, or overwrite a line
-when SPI and Grouper contend; future AHB debug support would have undefined
-side effects.
-**Action:** replace both bypasses with common post-arbitration read/write
-accept events, latch read data before pop, make the write fill count saturate
-at eight, define AHB error/no-side-effect behavior for invalid port accesses,
-and add shared SPI/AHB debug-port tests.
-**See:** item 16 and `planning/Grouper PSRAM CSR Exploration.md`.
-**Found:** 2026-08-28, post-implementation review of `095ae2e`.
-
 ### 38. Host SPI CDC/pad timing is not fully signed off — write-event CDC low risk; volatile-read CDC accepted via firmware contract (Route 2, documented 2026-09-05); mailbox/pad-timing review still open
 
 **Partially fixed 2026-07-12:** the persistent toggle/event CDC (commits
@@ -1184,7 +979,7 @@ bundled-mailbox settling constraint, synchronizer placement intent,
 `HOST_CS`/CS-to-SCK board timing, real pad/PCB MOSI/MISO numbers, and the
 all-corner/CDC review — Route 2 does not close those.
 
-**See:** Open Risk #15; #54 (GLS/SDF); #61 (`spi_slave` formal BMC failure);
+**See:** Open Risk #15; #54 (GLS/SDF); #91 (`spi_slave` formal BMC failure; was the second #61);
 `src/control/spi_slave.v`; `src/config/pnr_32m_scoped_v25_b6.sdc`;
 `planning/spi-slave-cdc-and-10mhz-timing-plan.md`;
 spec `TRPR-SPS-012` / `TRPR-WGN-002`.
@@ -1258,149 +1053,6 @@ repeat whenever the tapeout netlist, SDF, SPI RTL, or SPI constraints change.
 **See:** `planning/verification-plan/spi-slave-verification-plan.md` test 18;
 Open Risk #38; `src/control/spi_slave.v`; `src/config/pnr_32m_scoped_v25_b6.sdc`.
 **Found:** 2026-08-30, post-P&R signoff review.
-
-### 40. SS wall is several stacked problems, not one — root-caused 2026-07-12 by direct netlist/STA cross-check
-
-**Root-cause pass complete.** Traced every major violator cluster in job
-3367's `max_ss_125C_3v00/max.rpt` (`RUN_2026-07-12_21-56-16`) against
-`final/nl/trouper_top.nl.v` (Q-net names of each startpoint/endpoint flop).
-The original framing of this item ("`rb_bw_sel`/`rb_sf_cfg` fanout into
-`sc_detector`") was directionally right but incomplete — the wall is
-actually five distinct, separately-caused clusters:
-
-| Startpoint (traced) | Violator count | Destination (traced) | What it is |
-|---|---|---|---|
-| `u_psram.state[0:1]` | 273 | `rpl_valid`, `u_psram.sub`, `u_psram.dbg_buf` | **the pre-existing `u_psram` QSPI decode residual item 1 has cited since before #39/#40 existed** — `u_psram` was never in `paced_nets`; the fix has always been a 1-cycle-ahead pipeline (item 1), not an MCP relaxation, and it's still not implemented |
-| `rb_bw_sel` | 200 | `u_sc.eval_step`, `u_sc.mul_start` | config reg → sc_detector's serialized eval FSM. Wildcard-miss (see below) |
-| `Zpair_i[*]/Zpair_q[*]` | 135 | (training_acc) | not previously characterized at all |
-| `ce_16m` | 64 | — | 16 MHz clock-enable, broad fanout; not previously characterized |
-| `packet_active` | 54 | `u_sc.acc_ci0` | **the single worst path, −16.01 ns — fully traced below** |
-| `timing_ref[7]` | 46 | `u_pcfsm.acq_timeout_q` | this is the write-arc dishonesty item 39 already flagged as "confirmed real, not yet fixed" — showing up in the raw violator count too |
-| `dcr_valid` | 26 | — | dc_removal; not previously characterized |
-
-**The worst path, fully traced:** `_61285_` (`.Q(packet_active)`, the
-`packet_ctrl_fsm` top-level flop) → net `packet_active` → 4 more hops,
-2 of which survive named (`packet_done_pulse`) and the rest anonymized
-(`_05436_`, `_06213_`, `_22787_`, `_23679_`, `_03962_`) → `_62498_`
-(`.D(_03962_)`, `.Q(u_sc.acc_ci0[19])`). **Confirmed root cause:** the
-`paced_nets` MCP=3 relaxation (`pnr_32m_scoped_v20.sdc:184-187`, `-through
-[get_nets -hierarchical {u_dec.* u_sc.* u_tacc.* u_comb.*}]`) never touches
-this path — every intermediate net between the two registers is either a
-**top-level** net (`packet_active`/`packet_done_pulse` are declared in
-`trouper_top.v`, sourced from `packet_ctrl_fsm`, not `u_sc.*`-prefixed) or
-fully anonymized by synthesis. The endpoint register's own *output* net
-happens to be named `u_sc.acc_ci0[19]`, but that's downstream of the
-violating arc, not part of it — the D-pin's driving net (`_03962_`) has no
-`u_sc.` name to match. **This confirms hypothesis 1 from the original #40
-write-up** (wildcard silently not applying), not hypothesis 2 (budget too
-small) — same "-through wildcard misses a cross-boundary/optimized-away net"
-bug class as v8, v19, and the v20 `rb_sc_hits_req → timing_ref` miss (item
-39's history). The `rb_bw_sel → u_sc.eval_step/mul_start` cluster (200
-violators) is the same failure mode: `rb_bw_sel` itself is a top-level net,
-not `u_sc.*`-prefixed, so `-through u_sc.*` never matches it either.
-
-Not a new bug in the RTL sense for the `u_psram`/`rb_bw_sel`/`packet_active`
-clusters (33 violators at −22.1 ns existed in the July 5 baseline,
-`RUN_2026-07-05_00-56-34`, same 1200×1100/88% config) — but the violator
-count has grown to 1000+ at −16.01 ns (job 3367, 2026-07-12) with the same
-die/density, most plausibly from RTL added since (the PSRAM continuous-delay
-replay redesign touches `sample_shift`/`packet_active` consumption heavily).
-
-**Action:** generalize the fix pattern that already worked for item 39 (job
-3367): replace the blanket `-through <hierarchy-wildcard>` with `-to
-<get_cells -of_objects [surviving Q-nets] -filter {ref_name =~ *dff*}>`,
-scoped per real quasi-static source, for each of: `rb_bw_sel →
-u_sc.eval_step/mul_start`, `packet_active → u_sc.acc_ci0/acc_cq0` (and
-siblings). The `u_psram.state` cluster is out of scope for an SDC fix — it's
-item 1's original pipeline-fix residual. `Zpair_*`/`ce_16m`/`dcr_valid`
-clusters are uncharacterized — need their own trace pass before deciding
-MCP-relaxation vs. real RTL fix.
-
-**2026-07-13 update — jobs 3370/3371 back; CE-retimer wins this round, v23
-found an 8th cone:**
-
-(1) v23 (job 3370, SDC-only fix for `rb_sf_cfg`/`rb_bw_sel` →
-`u_sc.timing_ref`, the fifth missed cone) **made WNS worse: −17.16 ns**
-(vs job 3368's −16.60 ns), DRC=0/LVS=0 clean. Closing `timing_ref` unmasked
-a **sixth** missed cone nobody had traced before: `packet_ctrl_fsm.v:46-49`
-has its own separate `M_val` register (`M_val <= 1 << (sf+sample_shift)`),
-computed redundantly from the same `sf`/`sample_shift` operands as
-`sc_detector`'s `M_val`, recomputed unconditionally every cycle, and never
-covered by any of v21/v22/v23's scoping (`rb_sf_cfg → u_pcfsm.M_val[15]` is
-now the worst path). Same whack-a-mole pattern as every prior round — one
-more per-consumer SDC gap found only after the previous one stopped masking
-it.
-
-(2) The CE-retimer (job 3371, branch
-`worktree-ce-gated-quasi-static-retimer`, independent div-4 enable — see
-`planning/ce-gated-quasi-static-retimer-experiment.md`) **clearly wins**:
-WNS **−16.07 ns**, essentially back to the original unfixed baseline
-(−16.01 ns, job 3367), and — the important part — its worst path is `u_psram.sub[3] → ...`, the
-**already-known, already-characterized** item-1 QSPI-decode residual, not a
-newly-exposed cone. Retiming the source once absorbed the `rb_sf_cfg`/
-`rb_bw_sel`-driven violators (including the `M_val` one that just hit v23,
-since `packet_ctrl_fsm` in this branch reads the retimed `rb_sf_cfg_q`)
-without needing to individually re-scope every consumer. **Job 3371 finished
-DRC=0/LVS=0 clean** (elapsed 00:31:14) — same signoff bar as every other run
-this session; the timing result is confirmed, not provisional.
-
-**Recommendation:** adopt the CE-retimer
-approach over continued per-consumer SDC patching, and extend it to
-`rb_pkt_timeout_syms`/`rb_tacc_window_syms`/`rb_sc_hits_req` (same shape:
-quasi-static `reg_bank` source, multiple consumers, same wildcard-miss risk
-class). The `u_psram` residual remains the real, harder, separately-tracked
-problem (item 1) — a throughput-bound pipeline fix, not an MCP/retiming
-question.
-
-**2026-07-13 update — extension CONFIRMED (jobs 3387–3400): recommendation
-adopted and verified, still unmerged.** Folded `rb_sc_hits_req`,
-`rb_pkt_timeout_syms`, `rb_tacc_window_syms` into the same `ce_8m`-gated
-retimed bus and added an explicit `u_pcfsm.M_val` SDC endpoint (the cone that
-broke v23). Full 12-suite cocotb regression (jobs 3388–3399) all PASS, plus
-the SF/BW startup sweep (job 3387, 18/18 PASS) — no functional regression.
-P&R signoff (job 3400, `ol_trouper_top/runs/RUN_2026-07-13_01-57-28`):
-**DRC=0/LVS=0 clean, post-PNR SS WNS = −14.71 ns** — the best number in this
-item's entire history (better than the base retimer's −16.07 ns/job 3371,
-both SDC-only attempts −16.60/−17.16 ns, and the original unfixed baseline
-−16.01 ns/job 3367). Worst path startpoint is `psram_qe_init_done`, still the
-same already-characterized `u_psram` QSPI-decode residual (item 1) — closing
-the extra three sources did not expose a ninth cone. The whack-a-mole class
-of bug this item documents is fully absorbed by the retimer for every
-`reg_bank` quasi-static source now in scope; only `u_psram`'s throughput-bound
-pipeline fix remains.
-
-**See:** `src/frontend/sc_detector.v`; `src/config/pnr_32m_scoped_v20.sdc`
-(`paced_nets` wildcard); item 39; item 1;
-`planning/ce-gated-quasi-static-retimer-experiment.md`.
-**Found:** 2026-07-12 (v21 SDC signoff run, job 3367).
-**Root-caused:** 2026-07-12 (direct netlist + STA violator-report
-cross-check, `RUN_2026-07-12_21-56-16`).
-**Extension verified:** 2026-07-13 (jobs 3387–3400).
-
-**2026-07-18/19 addendum (mechanism found):** across the B4/B6 area-cut
-signoff runs the `packet_active → packet_done_pulse → u_psram.*` cone swings
-−3…−8 ns ↔ −22 ns for the same arcs between runs. Stage detail of the bad
-run: 45 of 60 ns in four under-driven stages (x1 cells left at fanout 25–39,
-slews 8–17 ns) — repair_design's DRC-driven upsizing is a cap-threshold knife
-edge at the repair corner, so any nearby placement perturbation flips it.
-Three consecutive runs produced three different chronic worst cones
-(`rb_sf_cfg → M_val` / `packet_active → psram` / `u_remod.s3`): single-run
-WNS at 88 % util measures the repair lottery, not the RTL delta. Fix
-direction = deterministic fanout treatment (RTL split per the
-sc_lock → timing_ref pattern, or max_transition SDC) on the chronic nets;
-`u_psram` endpoints remain item 1's pipeline. See
-`planning/b4-b6-area-cuts-2026-07.md` §4.
-
-**2026-07-26 correction:** the main deterministic fanout treatment has since
-shipped: commit `3af9619` split `packet_active` fanout and registered
-`packet_done_pulse` (merged by `b47474d`), eliminating that chronic cone in
-the B6 measurements and improving WNS from −25.5 to −15.9 ns at about +10.3 k
-µm² area churn. A pulse-only A/B variant was worse due to synthesis remapping
-sensitivity. Remaining closure work is the `u_psram` pipeline in item 1 and
-the still-uncharacterized `Zpair_*`, `ce_16m`, and `dcr_valid` cones; single
-run WNS should still be treated cautiously at this density.
-
----
 
 ### 41. Hold signoff corner pulls the wrong RCX deck; the corrected (min_ff) config fails routing at signoff density — **CLOSED 2026-09-04 (exit run clean)**
 
@@ -2072,17 +1724,6 @@ GDS freeze. At 32 MHz, 5 pF charged through a 3.3 V swing corresponds to only
 about 0.53 mA average dynamic current per sink (`C·V·f`), but peak edge current
 and signal integrity remain board-dependent and must be checked at bring-up.
 
-### 74. `sc_clr` drops a pending `sample_count` increment — `timing_ref` drifts one sample per hit, cumulative over the session
-
-`sc_detector.v:637` clears `iq_inc_pending` on `sc_clr`; the SC TDM burst
-(del-read ~+47 + 24 clocks) overlaps the next `iq_valid` at +64, so a
-`packet_done_pulse`/RX_HOLD edge in that ~9/64 window loses one count vs
-`iq_samp_cnt`, shifting `buf_base`, the training window and pcfsm deadlines
-— same failure class as closed #36. Fix: don't clear `iq_inc_pending` in the
-`sc_clr` branch.
-
-**Found:** 2026-10-01 `src/` RTL review (code inspection, not yet reproduced in sim).
-
 ## Moderate
 
 ### 90. PSRAM model flags CE#-hold violations on every blind-mode replay read
@@ -2091,7 +1732,7 @@ and signal integrity remain board-dependent and must be checked at bring-up.
 
 ### 88. Reset `SC_THR` (0x1CC) only acquires above about −1 dB per branch, so MRC never engages where LoRa still decodes — **PARTLY MITIGATED 2026-12-10 — open**
 
-> **PARTLY MITIGATED 2026-12-10 — open.** On branch `explore/sc-prefilter` only (not merged): `SC_THR` reset 0x0100 (≤ ~1 false lock/day in every SF/BW/SC_FILT mode) and `SC_FILT` (+2 dB at BW125). The SX1302 gap at high SF (2–7 dB) is **not** closed; packet-mode MRC still misses the weakest packets, and blind mode is the workaround.
+> **PARTLY MITIGATED 2026-12-10 — open.** On `explore/sc-prefilter` and the candidate chain built on it (`fix/moderate-risks-b`, P&R job 9813); not yet on `feat/blind-combine`/`main`: `SC_THR` reset 0x0100 (≤ ~1 false lock/day in every SF/BW/SC_FILT mode) and `SC_FILT` (+2 dB at BW125). The SX1302 gap at high SF (2–7 dB) is **not** closed; packet-mode MRC still misses the weakest packets, and blind mode is the workaround.
 
 Bench 2026-12-08 (real packets + calibrated AWGN, SF7/BW250): 50 % lock at −1 dB with the reset value vs −6.5 dB at `SC_THR` = 82 (no false locks in 16,000 noise symbols); the threshold should scale ≈ 82·256/M per SF, which is only 1–5 LSB of the 12-bit field at SF11/12 and unmeasured at SF9+. Detail: `planning/sc-threshold-sensitivity-2026-12-08.md`. **SF7–12 bench 2026-12-08** (synthetic packets + AWGN, DDR replay, 256 KB PSRAM model, `fpga-emul/tools/sc_lock_snr.py`, BW125, 8 pkts/point): reset value needs ≈0 to +2 dB at every SF; scaled SC_THR (41/20/10/5/3/1 for SF7–12) gives 50 % lock ≈ −5.5/−6.5/−8/−9/−10.5/−17 dB vs SX1302 limits −7.5/−10/−12.5/−15/−17.5/−20, i.e. a 2→7 dB gap that grows ~1 dB per SF (autocorrelation detection gains ~1.5 dB per M doubling, LoRa 2.5 dB per SF). No false locks in 4 s noise at SC_THR ≥ 3; SC_THR 1 at SF12 false-locks 2× in 4 s, so the 12-bit field runs out of resolution at SF12. Since detection sits above the single-branch decode limit at every SF, MRC improves packets that already decode on one branch but does not extend sensitivity. **Firmware ceiling + RTL options (2026-12-08):** at equal false-alarm rate (~1/10 min, SF7/BW250 bench, `fpga-emul/tools/sc_hits_sweep.py`) `SC_HITS_REQ` 2–3 are optimal (50 % lock ≈ −5.6 dB), 1 costs 0.6 dB and 0 costs 1.7 dB, so the per-SF scaled threshold is all firmware can do. Model (`sim/sims/sc_detect_variants.py`, calibrated to bench false-lock and lock points within ~1 dB): two-symbol windows ≈ +0.4–1 dB for a few flops; summing the metric over 4 branches ≈ +2.5–3 dB AWGN and, under Rayleigh fading at 6 dB above the single-branch limit, lifts P(lock) 0.69→1.00 (SF7), 0.48→0.96 (SF9), 0.40→0.81 (SF11), also closing #9; est. +8–12 k µm² with shared accumulators (vs +20 k µm² rejected for #9), unsynthesised. SF11/12 also need finer `SC_THR` resolution (~1 k µm²). No RTL change decided. **Direction 2026-12-09:** drop the `sc_lock` dependency, combine blindly per frame and let the SX1302 detect (`planning/blind-combining-direction-2026-12-09.md`); model SF7: +4.2 dB AWGN / +8.3 dB fading over one receiver vs 0 dB as built.
 
@@ -2157,6 +1798,8 @@ traffic overlap rates remain limits on applying it to the system.
 
 ### 82. nom_tt max-slew/max-cap regressed to 4/3 on the `reg_bank` read-mux → MISO path (job 5861) — **WAIVER 2026-12-10 — not closed**
 
+> **2026-12-10 update — not seen on the candidate run:** P&R job 9813 has nom_tt max-slew/max-cap **0/0**, so the waiver below is not needed for that netlist. Kept open because this violation is route-dependent and comes and goes between runs; re-check on whichever run is promoted.
+>
 > **WAIVER 2026-12-10 — not closed.** Job 9771: nom_tt 2 max-slew / 0 max-cap, both on one net (`_46645_` → `_46647_`, 8.62 ns vs 8.60 ns limit); job 9778 similar. Not fixed (no post-route ECO). **Waiver (needs user sign-off):** 0.02 ns over the slew limit on a 2 MHz SPI read path at the TT signoff corner.
 
 Job 5842 was nom_tt DRV-clean (0/0); after the 2026-10-10 `reg_bank`/`dc_removal`
@@ -2300,17 +1943,6 @@ is now needed for the *actual* current config, not a hypothetical future
 one.
 **See:** `planning/area-reduction-roadmap.md` §6; `planning/die-shrink-routability-floor.md` §6–8.
 
-### 12. 1100×1100 die target is blocked by measured global-routing congestion
-
-The target is no longer speculative: at ≈974 k µm² cell area, 1100×1100 is
-93.8% effective utilisation and fails global routing (GRT-0116 at step 39)
-on every tried variant: Metal1/Metal2 pin layers and cell padding 0/1 (jobs
-3242/3243/3245). The production/signoff size is 1200×1100. Reaching 1100×1100
-requires RTL area reduction; floorplan tightening has been exhausted.
-
-**Area/cost risk, not functional.**
-**See:** `planning/area-reduction-roadmap.md` §6.
-
 ### 13. Live weight bank has no shadow→active promotion; writes are now structurally rejected while valid
 
 `mrc_combiner` consumes the live `rb_w_shadow` bank; a separate `W_ACTIVE`
@@ -2433,42 +2065,6 @@ RTL defect.
 **See:** `planning/blocks/Eigenvector Weight Computation.md` (Timing
 Budget); `planning/DSP Chain SNR Loss Budget.md` §6;
 `planning/psram-replay-continuous-delay-redesign.md`.
-
----
-
-### 46. Trouper's pinout vs. a stricter 22-pad / 1117.5×1117.5 allocation — PIN HALF RESOLVED 2026-08-30 (allocation is 28 pads); die-size half stands
-
-**Update 2026-08-30 — the pin-budget half of this item is closed.** The A40 ACV
-allocation is confirmed at **28 pad slots**, not 22. `info.yaml` declares 26 pins — 24
-signal + `VDD_CORE` + `VSS`, every one of which occupies a slot. (Superseded later the
-same day: `DBG0_OUT`/`DBG1_OUT` took the last two, so the pinout is now **28 of 28 with
-no spare** — item 54.) Neither the `IRQ_OUT`-removal
-waiver nor NR=3 is needed to close a pin gap, because there is no pin gap. Everything below
-about pins is retained as the record of the superseded assumption; the **die-size** half
-(1117.5×1117.5 µm) is unaffected by this and is separately superseded for the A40 build,
-which defers to the integrator DEF at 1675×1110 (item 52,
-`planning/a40-padframe-integration-2026-08.md`).
-
-Original entry follows.
-
-Current pinout is 24 pads (23 signal + `VDD_CORE`; `VDD_IO` removed 2026-08-19 — it's the
-same net as `VDD_CORE`, not a second pin, see `planning/5v-core-voltage-strategy.md`
-§2026-08-19) against a possible 22-pad team allocation — a 2-pin gap, not 3. NR=3 alone now
-closes it exactly, without also needing the `IRQ_OUT` waiver. The 1117.5×1117.5 µm square die target initially looked like a hard NR=4
-dead-end (`DPL-0036` placement failure, job 4480), but that was a LibreLane floorplan
-default (`*_MARGIN_MULT`) silently costing 4% of the die, not a structural limit —
-reclaiming it (`config_1117sq_maxarea.json`) gets a **clean NR=4 physical signoff**
-(DRC=0/LVS=0, job 4484), leaving only ordinary timing closure (−4.1 ns TT) still open. A 5V
-retry on top of that fix does not help (job 4486, `DPL-0036` again, later stage). Separately,
-**NR=3** (3 antenna channels instead of 4) also closes both the pin and die-size gap with
-more headroom (jobs 4482/4483): exactly 2 pins recovered, 1117.5² routes clean at 84.7% util
-and SS WNS −11.4 ns. Cost of NR=3: ~9%+ stdcell area saved, ~1.25 dB MRC combining-gain
-loss, one diversity order given up. Preferred path is still an `IRQ_OUT`-removal pin waiver
-to keep NR=4 at the current pin count; if the die-size rule alone is enforced, the
-margin-reclaimed NR=4 config is now the first fallback (keeps 4-antenna MRC), with NR=3 as
-the deeper fallback if timing closure on the reclaimed floorplan doesn't land. **See:**
-`planning/1117sq-margin-reclaim-2026-08.md`, `planning/nr3-fallback-2026-08.md` (full
-records), `planning/Pinout.md`.
 
 ---
 
@@ -3125,7 +2721,7 @@ rework (`32745c3`, `7f64c88`), neither with silicon impact:
 integrators moved into the `u_remod` child at `7f64c88`) plus the two items
 above.
 
-### 61. `formal/run_formal_both.sh` was broken and under-scoped — every proof silently unrun — FIXED 2026-09-03, one failure exposed
+### 91. `formal/run_formal_both.sh` was broken and under-scoped — every proof silently unrun — FIXED 2026-09-03, one failure exposed
 
 The formal runner has been non-functional since `/foss/designs` went read-only
 (NFS `manage_gids`, 2026-07-27/28): `sby` creates its work directory in the CWD,
@@ -3143,7 +2739,9 @@ needs its own investigation against
 every report that quotes it, and this one hid a real assertion failure for an
 unknown number of weeks.
 
-### 62. `DRT-0073` on the `IQ_CLK` clock tree is placement-perturbation sensitive, not netlist-size sensitive
+### 92. `DRT-0073` on the `IQ_CLK` clock tree is placement-perturbation sensitive, not netlist-size sensitive
+
+> Renumbered 2026-12-10 (was a second #62; #61/#62 were each used twice). The formal-runner item above was the second #61 and is now #91.
 
 `src/config/trouper_top.json` `_comment_density` frames the recurring
 DRT-0073/DRT-1231 pin-access failures as "sensitive to netlist size, not to
@@ -3422,6 +3020,340 @@ stuck at 1 for every post-init state.
 
 ## Deferred
 
+### 1. Chip-wide SS-corner (32 MHz, `max_ss_125C_3v00`) closure is not on production RTL — **ACCEPTED 2026-12-10 (user decision: TT + hold is signoff for the test chip)**
+
+> **Deferred, re-open trigger:** a production (non-test-chip) spin, or a need to run 32 MHz on SS silicon.
+
+> **ACCEPTED 2026-12-10 — not fixed.** User decision: the test chip signs off at nom_tt setup + hold at all corners; SS is reported as context only. Not closed: the chip is not guaranteed at 32 MHz on slow silicon / 3.0 V / 125 °C. Candidate job 9813: TT +4.34 ns, worst hold +0.108 ns, SS −16.47 ns. The body below is the SS history.
+
+The `gf180mcu_fd_sc_mcu7t5v0` FD cells fail 32 MHz timing at the slow corner.
+The current production RTL has an SS setup WNS in the **−12 to −18 ns** band
+(best **−12.11 ns**, jobs 3403/3404; 2026-07-25 runs **−14.91 ns**,
+TNS −5747 ns; **latest, and the number to quote: −17.74 ns / TNS −416.9 ns**,
+job 5279 on the A40 1675×1110 die with the debug pins — see the 2026-08-30
+update below). The decimator's
+share of that has been honestly closed (pure 3-cycle pacing + fanout fix, SS
+WNS **+8.0 ns MET**, SGE job 2149), and sc_detector/training_acc have paced
+fixes too. **Correction 2026-07-12: `ss-mcp-pacing` IS merged into `main`**
+(`git log main..ss-mcp-pacing` is empty; the decimator 3-cycle HB pacing,
+sc_detector's MCP=3 budget, and training_acc's dual-multiplier 16-step walk
+are all present in current `src/`) — the previous "lives on a branch, not
+merged" framing was stale. This does not close item 1: the same SS gap this
+entry is about is exactly what items 39/40 are still chasing on the *merged*
+RTL (cone-scoping + the newly-found `sc_detector`/`packet_active` wall).
+The one remaining genuine (non-paceable) residual, the `u_psram` QSPI control
+decode (≈ −10 to −13 ns, throughput-bound — needs a 1-cycle-ahead pipeline of
+the `state`/`sub` → `sio_out`/address cone), is analyzed but not implemented.
+The QSPI-pipeline verification contract (transaction equivalence after the
+one-`sck` displacement, handover/pad safety, sustained no-skip, and replay
+ordering) is defined in `ss-corner-decimator-pacing-closure.md` under "The
+genuine residual: `u_psram` QSPI engine"; it is required before this path can
+be treated as fixed.
+~~The config-relaxed netlist needed to carry this fix currently **fails
+detailed routing** (DRT-1231 / DRT-0073) on every floorplan tried — the
+current floorplan has no routability headroom to absorb the SDC change.~~
+**Superseded 2026-08-30:** that routing blocker was root-caused and fixed —
+diodes were stealing pin access from the `IQ_CLK` clock buffers, and
+`DIODE_PADDING: 4` clears it (item 6, item 51). Jobs 5214 and 5279 both route
+to 0 antenna / 0 DRC / clean LVS on the A40 die, so routability no longer
+gates carrying an SDC change; the remaining obstacle is the timing gap itself.
+
+**2026-08-30 update — debug-pin P&R (job 5279): SS WNS −17.74 ns / TNS −416.9 ns.**
+First full A40 P&R carrying the two-pin digital debug probes plus `ARRAY_ACQ_N`
+(`src/config/trouper_top_dbgpins.json` — since collapsed into the canonical
+`src/config/trouper_top.json`, 2026-09-01 — = the job-5214 signoff config with
+the floorplan template extended for the three pads the integrator DEF predates; the
+antenna-closure recipe — `DIODE_PADDING: 4`, `DPL_CELL_PADDING: 2`, mixed GRT/DRT
+repair, 65 % density — carried through unchanged so the two are directly
+comparable). Everything except SS setup is clean:
+
+| metric | 5214 baseline | **5279 (+ debug pins)** |
+|---|---|---|
+| SS setup WNS (`max_ss_125C_3v00`) | −16.26 ns | **−17.74 ns** |
+| SS setup TNS | −379.5 ns | **−416.9 ns** |
+| setup, `nom_tt` / `max_ff` | met | met (WNS 0 / TNS 0) |
+| hold WNS, all three corners | 0 | 0 |
+| antenna | 0 net / 0 pin | 0 net / 0 pin |
+| magic DRC / XOR / LVS | 0 / 0 / clean | 0 / 0 / clean |
+| max slew / max cap violations | — | 0 / 0 (all corners) |
+| die / utilisation | 1675×1110 / 65.0 % | 1675×1110 / 66.1 % |
+
+**The debug pins cost ≈1.5 ns of SS setup margin (−1.48 ns WNS, −37.4 ns TNS)
+for +1.1 pt utilisation, and cost nothing in DRC, LVS, antenna, hold, or DRV.**
+That is the honest price of the observability feature — small against a gap of
+this size, but it moves the wrong way and should be re-checked if the SS residual
+is ever driven close to zero. Note this is the SS figure on the **A40 1675×1110
+die**, not comparable with the −12.45 ns below (job 5122, the older 1650×1100
+`config_1650x1100_full_rect` floorplan).
+
+A companion run, **job 5276**, carried the *same* RTL (identical `VERILOG_FILES`,
+so it too has both the array-sync and the debug pads) from the `rtl-test/` config
+at **72 %** density rather than 65 %. It never completed — the flow stops at step
+54/78 (`OpenROAD.FillInsertion`) with an empty `error.log` and no `final/`, so it
+has no STA, DRC, LVS or antenna results and **must not be quoted**. Job 5279 is
+the only finished run of this feature set.
+
+**Run:** `/srv/eda/runs/timothyn-dev/lora-mimo-dbgpnr/5279/dbgpins/run`;
+log `/srv/eda/logs/timothyn-dev/job-5279.o`. **See:**
+`planning/two-pin-digital-debug-plan.md` (P&R review obligations).
+
+**2026-08-27 update — current signoff SS WNS is −12.45 ns / TNS −897 ns**
+(job 5122, `config_1650x1100_full_rect`), after the DRV closure (job 5105,
+commit `b75fed9`) and three signoff-only MCP scope-miss fixes (v28–v30,
+commit `4bf56f3`, see item 43). Those groups only correct dishonest
+single-cycle reporting — no physical change, netlist byte-identical to job
+5105. The residual is now cleanly characterized in `final/README.md`: ~140
+paths are the genuine voltage-bound paced-DSP floor (mostly `u_remod`
+OSR=64 MAC, needs ~4.5 V core — item 27 / item 44), the rest are
+quasi-static cones left as documented waivers. This does not close the
+item: 3.0 V SS still fails, and the honest-MCP obligation (item 43) is not
+fully met. **Amended 2026-08-30:** the "needs ~4.5 V core" escape in that
+sentence is no longer available — items 27 and 44 are closed as a decision:
+no split rail and no 4.5 V core. Both rails stay tied, and the only voltage
+lever left is raising **both together to ~3.5 V**, whose benefit is
+uncharacterized (the measured points are 3.0 V → −12.11 ns and 4.5 V →
++1.96 ns on the same netlist; nothing has been run at 3.5 V). This item must
+therefore close on honest RTL/SDC work plus at most a uniform ~3.5 V bump.
+
+**Open action (documented, not scheduled):** characterise the uniform ~3.5 V
+point. It is the only voltage lever the closed rail decision leaves, and it has
+never been measured — the two known points are 3.0 V → −12.11 ns and 4.5 V →
++1.96 ns on the same netlist, so how much of that ~14 ns swing 3.5 V actually
+buys is unknown. The cheap form is a re-time of an existing routed netlist +
+SPEF at a 3.5 V corner (the harness used for the 2026-08-14 honest-SDC probe,
+`rtl-test/ol_trouper_top/honest_sta.tcl`), not a new P&R. Until that number
+exists, no closure plan for this item should assume voltage contributes
+anything.
+
+**Blocks:** any honest chip-wide SS signoff; die-shrink work (was blocked on
+routability — that half is retired, see the strike-through above).
+
+Re-confirmed 2026-07-05 on the current 1200×1100 signoff run
+(`RUN_2026-07-05_00-56-34`, DRC=0/LVS=0): the same as-routed netlist meets
+timing outright at both a realistic-silicon corner (`tt_025C_5v00`: +9.10 ns)
+and a less-pessimistic SS point (`ss_n40C_4v50`: +3.28 ns), with zero
+re-optimization — no SS corner at 25 °C is characterized in this PDK to check
+directly. This is a corner-*policy* question (how much margin above
+"realistic operating window" tapeout should require), not a fix — the
+official `ss_125C_3v00` signoff number (−25.39 ns at this die size) still
+stands as the blocking metric until that policy is decided.
+
+2026-07-12 update: on the latest v20 runs the worst SS paths are **not**
+`u_psram` but three quasi-static `rb_*` cones the scoped SDC's `-through`
+wildcards miss (worst: `rb_sf_cfg → u_pcfsm.pkt_end_q`, −20.4 ns) — see
+item 39 for the breakdown and the v21 fix plan.
+
+**2026-07-13 re-confirmation on the item-39-fixed netlist (job 3407):**
+post-hoc OpenSTA reload of the job 3404 routed netlist (mainline, item 39's
+`packet_ctrl_fsm` write-arc fix + `M_val` cone, `config_current_signoff.json`,
+1200×1100/87.09% achieved util) — same netlist/SPEF/SDC, only the liberty
+corner swapped `ss_125C_3v00` → `ss_125C_4v50`: worst slack **−12.11 ns →
++1.96 ns**, **TNS 0**. Zero re-optimization. Same voltage-closes-it result as
+the 2026-07-05 confirmation and the item-27 SS@4.5V precedent (+1.40 ns,
+jobs 3231/3237), now reproduced on top of the item-39 fix specifically — the
+honest single-cycle fixes and the voltage lever are independent and additive,
+not alternatives. Per the roadmap's established caveat (`area-reduction-
+roadmap.md`), this is a **reload**, not a full re-PnR *targeting* 4.5V — a
+real 4.5V-targeted signoff needs a setup-slack margin fed to the resizer or
+it under-drives (job 3235 landed −8.31 ns on a bare corner swap vs. the
+reload's +1.17 ns on the older B1 netlist); the reload only proves the
+design is closeable at 4.5V, not that a naive 4.5V P&R run will land there
+for free. `ss_125C_5v00` is not a characterized liberty corner in this PDK
+(only 1.62V/3.0V/4.5V exist for SS at both 125°C and −40°C).
+
+**2026-07-31 — first real 4.5 V-targeted full P&R closes clean (not a reload):**
+on the current signoff baseline (job 3733, `ss_125C_3v00` WNS −18.18 ns), a
+bare `ss_125C_4v50` corner-swap P&R (job 3737) still fails at −2.74 ns, but
+adding a 9 ns `PL/GRT_RESIZER_SETUP_SLACK_MARGIN` (job 3738) produces a clean
+full signoff: WNS 0.0/TNS 0 at all three `STA_CORNERS`, worst slack +3.17 ns
+at `ss_125C_4v50`, DRC 0, LVS clean, same 1200×1100 die/84.9% util. First
+time the "9 ns margin recovers the bare-swap under-drive" pattern has been
+reproduced on the current die/SDC baseline rather than an older one. Hold at
+`ff_n40C_3v60` is positive but tight (+0.164 ns) and not yet separately
+re-checked. Still a corner-policy decision, not a closed risk. See
+`planning/5v-core-voltage-strategy.md` §2026-07-31.
+
+**2026-08-14 — voltage does NOT substitute for the MCP exceptions (job 4349).**
+The 4.5 V closure (job 3738) was always measured with the scoped MCP SDC; the
+obvious follow-up question — does 4.5 V close *honestly* — had never been asked.
+Answered by reloading 3738's own routed netlist + SPEF and re-timing it under an
+MCP-free SDC derived from `pnr_32m_scoped_v25_b6.sdc` (22 `set_multicycle_path`
+statements withdrawn, async/debug false paths and all clock/IO constraints kept
+— `rtl-test/scripts/gen_honest_sdc.py`, `rtl-test/ol_trouper_top/honest_sta.tcl`):
+
+| SDC | `max_ss_125C_4v50` setup WNS | TNS | hold WNS |
+|---|---|---|---|
+| scoped v25_b6 (control) | **+3.174 ns** | 0 | +0.962 ns |
+| MCP-free (honest) | **−22.84 ns** | −5922 ns | +0.962 ns |
+
+The control reproduces job 3738's recorded +3.17 ns exactly, so the harness is
+faithful. **Conclusion: raising the core rail does not retire the multicycle
+exceptions — it is additive to them, not a replacement.** Item 43's remaining
+settling proofs are therefore unavoidable on every path, 3.0 V or 4.5 V.
+Withdrawing the MCP *hold* exceptions changed no hold slack (+0.962 ns
+unchanged at ss, +0.162 ns at ff), so nothing was being hidden on that side.
+
+Usefully, the honest violations land almost entirely inside the cones the
+exceptions already cover — worst two, traced through the netlist:
+`rb_sf_cfg[2] → u_pcfsm.acq_cnt[4]` at −22.84 ns (the `pcfsm_quasi_static` /
+`pcfsm_mval` groups) and `u_dec.hb1_stream[0] → u_dec.hb1_hold_i[3][2]` at
+−22.13 ns (`paced_dsp`, whose settling proof is already closed). That is
+evidence the exceptions are load-bearing and correctly targeted rather than
+papering over unrelated debt.
+
+**See:** `planning/ss-corner-decimator-pacing-closure.md` (Open Items),
+`planning/5v-core-voltage-strategy.md` (§2026-07-05 re-confirmation,
+§2026-07-31 full-P&R closure),
+`planning/area-reduction-roadmap.md` (§"RAISE SS ONLY" voltage probe).
+
+(Items 2 and 3 — `sc_lock` one-shot and un-clearable `IRQ_STATUS` bits —
+were fixed and verified; see Closed.)
+
+### 40. SS wall is several stacked problems, not one — root-caused 2026-07-12 by direct netlist/STA cross-check — **ACCEPTED with #1 (2026-12-10)**
+
+> **ACCEPTED 2026-12-10 with #1** — SS is context only for the test chip; no further SS closure work planned.
+
+**Root-cause pass complete.** Traced every major violator cluster in job
+3367's `max_ss_125C_3v00/max.rpt` (`RUN_2026-07-12_21-56-16`) against
+`final/nl/trouper_top.nl.v` (Q-net names of each startpoint/endpoint flop).
+The original framing of this item ("`rb_bw_sel`/`rb_sf_cfg` fanout into
+`sc_detector`") was directionally right but incomplete — the wall is
+actually five distinct, separately-caused clusters:
+
+| Startpoint (traced) | Violator count | Destination (traced) | What it is |
+|---|---|---|---|
+| `u_psram.state[0:1]` | 273 | `rpl_valid`, `u_psram.sub`, `u_psram.dbg_buf` | **the pre-existing `u_psram` QSPI decode residual item 1 has cited since before #39/#40 existed** — `u_psram` was never in `paced_nets`; the fix has always been a 1-cycle-ahead pipeline (item 1), not an MCP relaxation, and it's still not implemented |
+| `rb_bw_sel` | 200 | `u_sc.eval_step`, `u_sc.mul_start` | config reg → sc_detector's serialized eval FSM. Wildcard-miss (see below) |
+| `Zpair_i[*]/Zpair_q[*]` | 135 | (training_acc) | not previously characterized at all |
+| `ce_16m` | 64 | — | 16 MHz clock-enable, broad fanout; not previously characterized |
+| `packet_active` | 54 | `u_sc.acc_ci0` | **the single worst path, −16.01 ns — fully traced below** |
+| `timing_ref[7]` | 46 | `u_pcfsm.acq_timeout_q` | this is the write-arc dishonesty item 39 already flagged as "confirmed real, not yet fixed" — showing up in the raw violator count too |
+| `dcr_valid` | 26 | — | dc_removal; not previously characterized |
+
+**The worst path, fully traced:** `_61285_` (`.Q(packet_active)`, the
+`packet_ctrl_fsm` top-level flop) → net `packet_active` → 4 more hops,
+2 of which survive named (`packet_done_pulse`) and the rest anonymized
+(`_05436_`, `_06213_`, `_22787_`, `_23679_`, `_03962_`) → `_62498_`
+(`.D(_03962_)`, `.Q(u_sc.acc_ci0[19])`). **Confirmed root cause:** the
+`paced_nets` MCP=3 relaxation (`pnr_32m_scoped_v20.sdc:184-187`, `-through
+[get_nets -hierarchical {u_dec.* u_sc.* u_tacc.* u_comb.*}]`) never touches
+this path — every intermediate net between the two registers is either a
+**top-level** net (`packet_active`/`packet_done_pulse` are declared in
+`trouper_top.v`, sourced from `packet_ctrl_fsm`, not `u_sc.*`-prefixed) or
+fully anonymized by synthesis. The endpoint register's own *output* net
+happens to be named `u_sc.acc_ci0[19]`, but that's downstream of the
+violating arc, not part of it — the D-pin's driving net (`_03962_`) has no
+`u_sc.` name to match. **This confirms hypothesis 1 from the original #40
+write-up** (wildcard silently not applying), not hypothesis 2 (budget too
+small) — same "-through wildcard misses a cross-boundary/optimized-away net"
+bug class as v8, v19, and the v20 `rb_sc_hits_req → timing_ref` miss (item
+39's history). The `rb_bw_sel → u_sc.eval_step/mul_start` cluster (200
+violators) is the same failure mode: `rb_bw_sel` itself is a top-level net,
+not `u_sc.*`-prefixed, so `-through u_sc.*` never matches it either.
+
+Not a new bug in the RTL sense for the `u_psram`/`rb_bw_sel`/`packet_active`
+clusters (33 violators at −22.1 ns existed in the July 5 baseline,
+`RUN_2026-07-05_00-56-34`, same 1200×1100/88% config) — but the violator
+count has grown to 1000+ at −16.01 ns (job 3367, 2026-07-12) with the same
+die/density, most plausibly from RTL added since (the PSRAM continuous-delay
+replay redesign touches `sample_shift`/`packet_active` consumption heavily).
+
+**Action:** generalize the fix pattern that already worked for item 39 (job
+3367): replace the blanket `-through <hierarchy-wildcard>` with `-to
+<get_cells -of_objects [surviving Q-nets] -filter {ref_name =~ *dff*}>`,
+scoped per real quasi-static source, for each of: `rb_bw_sel →
+u_sc.eval_step/mul_start`, `packet_active → u_sc.acc_ci0/acc_cq0` (and
+siblings). The `u_psram.state` cluster is out of scope for an SDC fix — it's
+item 1's original pipeline-fix residual. `Zpair_*`/`ce_16m`/`dcr_valid`
+clusters are uncharacterized — need their own trace pass before deciding
+MCP-relaxation vs. real RTL fix.
+
+**2026-07-13 update — jobs 3370/3371 back; CE-retimer wins this round, v23
+found an 8th cone:**
+
+(1) v23 (job 3370, SDC-only fix for `rb_sf_cfg`/`rb_bw_sel` →
+`u_sc.timing_ref`, the fifth missed cone) **made WNS worse: −17.16 ns**
+(vs job 3368's −16.60 ns), DRC=0/LVS=0 clean. Closing `timing_ref` unmasked
+a **sixth** missed cone nobody had traced before: `packet_ctrl_fsm.v:46-49`
+has its own separate `M_val` register (`M_val <= 1 << (sf+sample_shift)`),
+computed redundantly from the same `sf`/`sample_shift` operands as
+`sc_detector`'s `M_val`, recomputed unconditionally every cycle, and never
+covered by any of v21/v22/v23's scoping (`rb_sf_cfg → u_pcfsm.M_val[15]` is
+now the worst path). Same whack-a-mole pattern as every prior round — one
+more per-consumer SDC gap found only after the previous one stopped masking
+it.
+
+(2) The CE-retimer (job 3371, branch
+`worktree-ce-gated-quasi-static-retimer`, independent div-4 enable — see
+`planning/ce-gated-quasi-static-retimer-experiment.md`) **clearly wins**:
+WNS **−16.07 ns**, essentially back to the original unfixed baseline
+(−16.01 ns, job 3367), and — the important part — its worst path is `u_psram.sub[3] → ...`, the
+**already-known, already-characterized** item-1 QSPI-decode residual, not a
+newly-exposed cone. Retiming the source once absorbed the `rb_sf_cfg`/
+`rb_bw_sel`-driven violators (including the `M_val` one that just hit v23,
+since `packet_ctrl_fsm` in this branch reads the retimed `rb_sf_cfg_q`)
+without needing to individually re-scope every consumer. **Job 3371 finished
+DRC=0/LVS=0 clean** (elapsed 00:31:14) — same signoff bar as every other run
+this session; the timing result is confirmed, not provisional.
+
+**Recommendation:** adopt the CE-retimer
+approach over continued per-consumer SDC patching, and extend it to
+`rb_pkt_timeout_syms`/`rb_tacc_window_syms`/`rb_sc_hits_req` (same shape:
+quasi-static `reg_bank` source, multiple consumers, same wildcard-miss risk
+class). The `u_psram` residual remains the real, harder, separately-tracked
+problem (item 1) — a throughput-bound pipeline fix, not an MCP/retiming
+question.
+
+**2026-07-13 update — extension CONFIRMED (jobs 3387–3400): recommendation
+adopted and verified, still unmerged.** Folded `rb_sc_hits_req`,
+`rb_pkt_timeout_syms`, `rb_tacc_window_syms` into the same `ce_8m`-gated
+retimed bus and added an explicit `u_pcfsm.M_val` SDC endpoint (the cone that
+broke v23). Full 12-suite cocotb regression (jobs 3388–3399) all PASS, plus
+the SF/BW startup sweep (job 3387, 18/18 PASS) — no functional regression.
+P&R signoff (job 3400, `ol_trouper_top/runs/RUN_2026-07-13_01-57-28`):
+**DRC=0/LVS=0 clean, post-PNR SS WNS = −14.71 ns** — the best number in this
+item's entire history (better than the base retimer's −16.07 ns/job 3371,
+both SDC-only attempts −16.60/−17.16 ns, and the original unfixed baseline
+−16.01 ns/job 3367). Worst path startpoint is `psram_qe_init_done`, still the
+same already-characterized `u_psram` QSPI-decode residual (item 1) — closing
+the extra three sources did not expose a ninth cone. The whack-a-mole class
+of bug this item documents is fully absorbed by the retimer for every
+`reg_bank` quasi-static source now in scope; only `u_psram`'s throughput-bound
+pipeline fix remains.
+
+**See:** `src/frontend/sc_detector.v`; `src/config/pnr_32m_scoped_v20.sdc`
+(`paced_nets` wildcard); item 39; item 1;
+`planning/ce-gated-quasi-static-retimer-experiment.md`.
+**Found:** 2026-07-12 (v21 SDC signoff run, job 3367).
+**Root-caused:** 2026-07-12 (direct netlist + STA violator-report
+cross-check, `RUN_2026-07-12_21-56-16`).
+**Extension verified:** 2026-07-13 (jobs 3387–3400).
+
+**2026-07-18/19 addendum (mechanism found):** across the B4/B6 area-cut
+signoff runs the `packet_active → packet_done_pulse → u_psram.*` cone swings
+−3…−8 ns ↔ −22 ns for the same arcs between runs. Stage detail of the bad
+run: 45 of 60 ns in four under-driven stages (x1 cells left at fanout 25–39,
+slews 8–17 ns) — repair_design's DRC-driven upsizing is a cap-threshold knife
+edge at the repair corner, so any nearby placement perturbation flips it.
+Three consecutive runs produced three different chronic worst cones
+(`rb_sf_cfg → M_val` / `packet_active → psram` / `u_remod.s3`): single-run
+WNS at 88 % util measures the repair lottery, not the RTL delta. Fix
+direction = deterministic fanout treatment (RTL split per the
+sc_lock → timing_ref pattern, or max_transition SDC) on the chronic nets;
+`u_psram` endpoints remain item 1's pipeline. See
+`planning/b4-b6-area-cuts-2026-07.md` §4.
+
+**2026-07-26 correction:** the main deterministic fanout treatment has since
+shipped: commit `3af9619` split `packet_active` fanout and registered
+`packet_done_pulse` (merged by `b47474d`), eliminating that chronic cone in
+the B6 measurements and improving WNS from −25.5 to −15.9 ns at about +10.3 k
+µm² area churn. A pulse-only A/B variant was worse due to synthesis remapping
+sensitivity. Remaining closure work is the `u_psram` pipeline in item 1 and
+the still-uncharacterized `Zpair_*`, `ce_16m`, and `dcr_valid` cones; single
+run WNS should still be treated cautiously at this density.
+
+---
+
 ### 9. SC Detector acquisition is single-antenna at any instant (no diversity at lock time) — DEFERRED 2026-07-06, re-scoped 2026-08-14
 
 `sc_detector.v` correlates only one antenna branch's `cur_i0/q0` / `del_i0/q0`
@@ -3497,6 +3429,92 @@ rather than an open action.
 ---
 
 ## Closed
+
+### 74. `sc_clr` drops a pending `sample_count` increment — `timing_ref` drifts one sample per hit, cumulative over the session — **CLOSED 2026-11-21 (bc6c73d)**
+
+> **CLOSED (header updated 2026-12-10).** Reproduced (job 8667: every packet end lost one count). Fixed in bc6c73d — `sc_clr` no longer clears `iq_inc_pending` (`sc_detector.v`). Covered by `cocotb/sc_sample_count` + `sc_sample_count_top` (SUITES_CORE) and the harness-wide counter-agreement `$fatal`; core regression clean on the candidate (job 9798), in P&R job 9813.
+
+`sc_detector.v:637` clears `iq_inc_pending` on `sc_clr`; the SC TDM burst
+(del-read ~+47 + 24 clocks) overlaps the next `iq_valid` at +64, so a
+`packet_done_pulse`/RX_HOLD edge in that ~9/64 window loses one count vs
+`iq_samp_cnt`, shifting `buf_base`, the training window and pcfsm deadlines
+— same failure class as closed #36. Fix: don't clear `iq_inc_pending` in the
+`sc_clr` branch.
+
+**Found:** 2026-10-01 `src/` RTL review (code inspection, not yet reproduced in sim).
+
+### 12. 1100×1100 die target is blocked by measured global-routing congestion — **CLOSED 2026-12-10 (obsolete)**
+
+> **CLOSED (obsolete).** The die is fixed by the A40 ACV allocation at 1675×1110; there is no 1100×1100 target any more.
+
+The target is no longer speculative: at ≈974 k µm² cell area, 1100×1100 is
+93.8% effective utilisation and fails global routing (GRT-0116 at step 39)
+on every tried variant: Metal1/Metal2 pin layers and cell padding 0/1 (jobs
+3242/3243/3245). The production/signoff size is 1200×1100. Reaching 1100×1100
+requires RTL area reduction; floorplan tightening has been exhausted.
+
+**Area/cost risk, not functional.**
+**See:** `planning/area-reduction-roadmap.md` §6.
+
+### 46. Trouper's pinout vs. a stricter 22-pad / 1117.5×1117.5 allocation — **CLOSED 2026-12-10 (obsolete)**
+
+> **CLOSED (obsolete).** Pin half resolved 2026-08-30 (28-pad allocation); die-size half is moot — the build is the A40 ACV 1675×1110 block.
+
+**Update 2026-08-30 — the pin-budget half of this item is closed.** The A40 ACV
+allocation is confirmed at **28 pad slots**, not 22. `info.yaml` declares 26 pins — 24
+signal + `VDD_CORE` + `VSS`, every one of which occupies a slot. (Superseded later the
+same day: `DBG0_OUT`/`DBG1_OUT` took the last two, so the pinout is now **28 of 28 with
+no spare** — item 54.) Neither the `IRQ_OUT`-removal
+waiver nor NR=3 is needed to close a pin gap, because there is no pin gap. Everything below
+about pins is retained as the record of the superseded assumption; the **die-size** half
+(1117.5×1117.5 µm) is unaffected by this and is separately superseded for the A40 build,
+which defers to the integrator DEF at 1675×1110 (item 52,
+`planning/a40-padframe-integration-2026-08.md`).
+
+Original entry follows.
+
+Current pinout is 24 pads (23 signal + `VDD_CORE`; `VDD_IO` removed 2026-08-19 — it's the
+same net as `VDD_CORE`, not a second pin, see `planning/5v-core-voltage-strategy.md`
+§2026-08-19) against a possible 22-pad team allocation — a 2-pin gap, not 3. NR=3 alone now
+closes it exactly, without also needing the `IRQ_OUT` waiver. The 1117.5×1117.5 µm square die target initially looked like a hard NR=4
+dead-end (`DPL-0036` placement failure, job 4480), but that was a LibreLane floorplan
+default (`*_MARGIN_MULT`) silently costing 4% of the die, not a structural limit —
+reclaiming it (`config_1117sq_maxarea.json`) gets a **clean NR=4 physical signoff**
+(DRC=0/LVS=0, job 4484), leaving only ordinary timing closure (−4.1 ns TT) still open. A 5V
+retry on top of that fix does not help (job 4486, `DPL-0036` again, later stage). Separately,
+**NR=3** (3 antenna channels instead of 4) also closes both the pin and die-size gap with
+more headroom (jobs 4482/4483): exactly 2 pins recovered, 1117.5² routes clean at 84.7% util
+and SS WNS −11.4 ns. Cost of NR=3: ~9%+ stdcell area saved, ~1.25 dB MRC combining-gain
+loss, one diversity order given up. Preferred path is still an `IRQ_OUT`-removal pin waiver
+to keep NR=4 at the current pin count; if the die-size rule alone is enforced, the
+margin-reclaimed NR=4 config is now the first fallback (keeps 4-antenna MRC), with NR=3 as
+the deeper fallback if timing closure on the reclaimed floorplan doesn't land. **See:**
+`planning/1117sq-margin-reclaim-2026-08.md`, `planning/nr3-fallback-2026-08.md` (full
+records), `planning/Pinout.md`.
+
+---
+
+### 50. PSRAM debug data ports still bypass the proposed shared transaction arbiter — **CLOSED 2026-12-10 (obsolete)**
+
+> **CLOSED (obsolete).** The AHB/Grouper endpoint this was about was removed with Grouper (2026-09-01), so SPI is the only master and there is no contention to tear. The 9th-push point is not a defect either: `0x79` pushes shift an 8-byte register (a 9th push drops the oldest byte) and the Register Map does not promise that a 9th byte is ignored; `dbg_widx` is a firmware convenience counter only.
+
+`PSRAM_DBG_DATA` (`0x76`) pops through the SPI-only `spi_reg_re` strobe and
+`PSRAM_DBG_WDATA` (`0x79`) pushes directly from `spi_wr_new`. Neither event is
+derived from the accepted AHB/CSR transaction. The new AHB endpoint therefore
+cannot safely provide debug reads/writes with exactly-once semantics, and an
+SPI debug-port access can bypass Grouper priority. The existing three-bit
+`dbg_widx` also wraps after eight pushes, contradicting the documented rule
+that a ninth byte is ignored until commit.
+
+**Risk:** debug capture/writeback can tear, duplicate, or overwrite a line
+when SPI and Grouper contend; future AHB debug support would have undefined
+side effects.
+**Action:** replace both bypasses with common post-arbitration read/write
+accept events, latch read data before pop, make the write fill count saturate
+at eight, define AHB error/no-side-effect behavior for invalid port accesses,
+and add shared SPI/AHB debug-port tests.
+**See:** item 16 and `planning/Grouper PSRAM CSR Exploration.md`.
+**Found:** 2026-08-28, post-implementation review of `095ae2e`.
 
 ### 75. `dc_removal` output wrapped instead of saturating — CLOSED 2026-10-10
 
