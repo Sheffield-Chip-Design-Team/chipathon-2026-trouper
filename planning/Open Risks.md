@@ -207,6 +207,8 @@ were fixed and verified; see Closed.)
 
 ### 43. Scoped-MCP exceptions require an independently reproducible netlist audit
 
+> **2026-12-10 TT-necessity audit (TT is the signoff target — SS waived for the test chip).** Job 9771 routed netlist, nom_tt, signoff SDC with *every* `set_multicycle_path` removed (job 9784, `rtl-test/scripts/tt_mcp_audit/`): WNS −16.55 ns, 682 endpoints, all in four groups — `paced_dsp` (decimator HB stream, −16.6), `tacc_accumulate` (Zpair/Zdiag, −11.8), the SC TDM datapath (`u_sc.tdm_*_r` → `acc_*`/`eval_E0del`, −6.7) and `training_window` (`rb_sf_cfg` → `acc_end`, −0.5). Every other group, including all quasi-static config, pcfsm, timing_ref and bshift exceptions, passes single-cycle at TT, so a silently missed quasi-static exception cannot cause a TT failure; the `rb_*` sweep (job 9782) puts the worst single-cycle config path at +14.4 ns. Correction to the `tacc_accumulate` proof: the bare `-to` scope also relaxes the arm-time zero load, which fires one cycle after a `noise_trig`/`sc_lock`/`blk_rearm` edge, so it is not settle-proven; it passes single-cycle at TT, so harmless for TT signoff.
+
 > **REOPENED 2026-09-05 — mechanical audit passes, item does not yet close.**
 > The automated audit (collection + resolved-arc, 14/14 groups) passes on the
 > job-5630 synth and routed netlists with the active signoff SDC, synth/route
