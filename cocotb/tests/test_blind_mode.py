@@ -202,7 +202,7 @@ async def _block_grid(dut, *, tag, filt, bw125, nblocks=3):
         await RisingEdge(dut.IQ_CLK)
         d = int(t.training_done.value)
         if d and not prev_done:
-            a0, a1 = int(t.acc_start.value), int(t.acc_end.value)
+            a0 = int(t.acc_start.value); a1 = a0 + int(t.acc_len.value)
             assert a1 - a0 + 1 == win * M, f"{tag}: window {a1 - a0 + 1} != {win * M}"
             if starts:
                 assert a0 - starts[-1] == period, \

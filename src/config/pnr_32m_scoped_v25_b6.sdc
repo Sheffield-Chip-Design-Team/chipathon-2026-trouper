@@ -262,7 +262,7 @@ set_multicycle_path 2 -hold  -through $pcfsm_qs_srcs -to $pcfsm_mval_regs
 # same shape as acc_end; SS -10.7 ns in jobs 9762/9771 was this uncovered arc).
 set tacc_qs_srcs [get_nets -hierarchical {rb_tacc_window_syms* rb_sf_cfg* rb_sample_shift* rb_bw_sel*}]
 set tacc_window_regs [get_cells -of_objects \
-    [get_nets -hierarchical {u_tacc.acc_start[*] u_tacc.acc_end[*] u_tacc.blk_next[*]}] \
+    [get_nets -hierarchical {u_tacc.acc_start[*] u_tacc.acc_len[*] u_tacc.blk_next[*]}] \
     -filter {ref_name =~ *dff*}]
 set_multicycle_path 3 -setup -through $tacc_qs_srcs -to $tacc_window_regs
 set_multicycle_path 2 -hold  -through $tacc_qs_srcs -to $tacc_window_regs

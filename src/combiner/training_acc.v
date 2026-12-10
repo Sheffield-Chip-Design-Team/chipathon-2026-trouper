@@ -90,8 +90,14 @@ module training_acc (
 );
 
     reg [31:0] sample_count;
-    reg [31:0] acc_start, acc_end;
-    wire       in_window = (sample_count - acc_start) <= (acc_end - acc_start);
+    // Window kept as start + 18-bit length (Open Risks #87): the modular
+    // offset makes the test wrap-safe at the 2^32 sample-counter wrap, and the
+    // length (window << (sf+ss)) - 1 <= 15*2^14 - 1 needs no 32-bit adder.
+    reg [31:0] acc_start;
+    reg [17:0] acc_len;
+    wire [31:0] acc_rel   = sample_count - acc_start;
+    wire        in_window = (acc_rel[31:18] == 14'd0) && (acc_rel[17:0] <= acc_len);
+    wire        at_end    = (acc_rel[31:18] == 14'd0) && (acc_rel[17:0] == acc_len);
     reg        armed;
 
     assign training_armed = armed;
@@ -326,7 +332,7 @@ module training_acc (
             acc_epoch     <= 2'd0;
             n_acc         <= 18'd0;
             acc_start     <= 32'd0;
-            acc_end       <= 32'd0;
+            acc_len       <= 18'd0;
             tdm_pair      <= 4'd0;
             tdm_sub       <= 2'd0;
             tdm_active    <= 1'b0;
@@ -387,9 +393,7 @@ module training_acc (
                 training_done_pkt <= 1'b0;
                 box_ph        <= 2'd0;
                 acc_start     <= (sc_lock && !blk_mode) ? timing_ref : sample_count;
-                acc_end       <= (sc_lock && !blk_mode)
-                                 ? timing_ref + ({28'd0, tacc_window_eff} << (sf + sample_shift)) - 32'd1
-                                 : sample_count + ({28'd0, tacc_window_eff} << (sf + sample_shift)) - 32'd1;
+                acc_len       <= ({14'd0, tacc_window_eff} << (sf + sample_shift)) - 18'd1;
                 blk_next      <= sample_count[17:0] + ({13'd0, {1'b0, tacc_window_eff} + 5'd1} << (sf + sample_shift));
                 Zpair_i0 <= 32'sd0; Zpair_q0 <= 32'sd0;
                 Zpair_i1 <= 32'sd0; Zpair_q1 <= 32'sd0;
@@ -425,10 +429,10 @@ module training_acc (
                 raw_q1_s <= boxacc(raw_q1_s, raw_q1, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
                 raw_q2_s <= boxacc(raw_q2_s, raw_q2, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
                 raw_q3_s <= boxacc(raw_q3_s, raw_q3, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
-                if (!filt_on || box_ph == box_last || sample_count == acc_end) begin
+                if (!filt_on || box_ph == box_last || at_end) begin
                     // Dump: run the TDM on this sample / group.
                     box_ph     <= 2'd0;
-                    last_samp  <= (sample_count == acc_end);
+                    last_samp  <= at_end;
                     n_acc <= n_acc + 18'd1;
                     tdm_pair   <= 4'd0;
                     tdm_sub    <= 2'd0;
