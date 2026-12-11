@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import numpy as np
 
-SC_THR_RESET = 0x1CC        # reg_bank reset value (0x0C/0x0D)
+SC_THR_RESET = 0x100        # reg_bank reset value (0x0C/0x0D); 0x1CC before 2026-12-10
 SC_HITS_REQ_RESET = 2       # reg_bank reset value (0x0E): lock after 3 hits
 
 
@@ -33,18 +33,29 @@ def _sat13(v: int) -> int:
 
 
 def sc_rtl_detect(x: np.ndarray, sf: int, sample_shift: int,
-                  sc_thr: int = SC_THR_RESET, sc_hits_req: int = SC_HITS_REQ_RESET):
+                  sc_thr: int = SC_THR_RESET, sc_hits_req: int = SC_HITS_REQ_RESET,
+                  filt: bool = False):
     """Run the SC_ANT_SEL branch `x` (complex, int8-valued, sample 0 = first
     sample after reset / sc_clr) through the RTL decision path.
 
     Returns (lock, timing_ref) with timing_ref in the RTL's own 1-based units
     (sample index of the timing reference = timing_ref - 1), or (False, None).
+
+    filt (EXPLORATORY, sc_detector filt_en): cur and del are integrate-and-
+    dumped over D = 2^sample_shift grid-aligned samples, (sum + D/2) >>> ss,
+    so each window correlates M/D chip-rate samples with shift sf+2.
     """
-    M = 1 << (sf + sample_shift)
-    sh = sf + sample_shift + 2
+    M_raw = 1 << (sf + sample_shift)
     thr = sc_thr & 0xFFF
     xi = np.real(x).astype(np.int64)
     xq = np.imag(x).astype(np.int64)
+    D = 1 << sample_shift if (filt and sample_shift) else 1
+    if D > 1:
+        L = len(xi) // D * D
+        xi = (xi[:L].reshape(-1, D).sum(1) + D // 2) >> sample_shift
+        xq = (xq[:L].reshape(-1, D).sum(1) + D // 2) >> sample_shift
+    M = M_raw // D
+    sh = sf + (0 if D > 1 else sample_shift) + 2
     di = np.concatenate([np.zeros(M, np.int64), xi])[:len(xi)]
     dq = np.concatenate([np.zeros(M, np.int64), xq])[:len(xq)]
     hit_count = 0
@@ -62,7 +73,7 @@ def sc_rtl_detect(x: np.ndarray, sf: int, sample_shift: int,
             hit_count = 0
             continue
         if hit_count == sc_hits_req:
-            mark = (w + 1) * M
-            return True, mark - (sc_hits_req + 1) * M + 1
+            mark = (w + 1) * M_raw
+            return True, mark - (sc_hits_req + 1) * M_raw + 1
         hit_count += 1
     return False, None

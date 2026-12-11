@@ -1,0 +1,16 @@
+SF11/BW250 rtl: thr(1/h) 5 thr(1/day) 6  [p_hit 0.007733333333333333, floor 6.7e-05]  run law @thr 2: counted 3.20e-03 vs p^3 3.23e-03
+    lock @thr 5: AWGN 50% -11.23 / 90% -10.17 dB, Rayleigh 50% -9.58 / 90% -2.83 dB (SX1302 limit -17.5 dB)
+SF11/BW250 box: thr(1/h) 11 thr(1/day) 14  [p_hit 0.01, floor 6.7e-05]  run law @thr 5: counted 2.20e-03 vs p^3 2.56e-03
+    lock @thr 11: AWGN 50% -11.5 / 90% -10.55 dB, Rayleigh 50% -10.5 / 90% None dB (SX1302 limit -17.5 dB)
+SF11/BW125 rtl: thr(1/h) 3 thr(1/day) 3  [p_hit 0.0034, floor 6.7e-05]  run law @thr 1: counted 2.20e-03 vs p^3 3.23e-03
+    lock @thr 3: AWGN 50% -9.29 / 90% -8.12 dB, Rayleigh 50% -7.79 / 90% None dB (SX1302 limit -17.5 dB)
+SF11/BW125 box: thr(1/h) 13 thr(1/day) 15  [p_hit 0.009466666666666667, floor 6.7e-05]  run law @thr 6: counted 1.20e-03 vs p^3 1.57e-03
+    lock @thr 13: AWGN 50% -11.72 / 90% -10.33 dB, Rayleigh 50% -9.38 / 90% None dB (SX1302 limit -17.5 dB)
+SF12/BW250 rtl: thr(1/h) 3 thr(1/day) 3  [p_hit 0.002875, floor 1.3e-04]  run law @thr 1: counted 1.87e-03 vs p^3 3.68e-03
+    lock @thr 3: AWGN 50% -12.46 / 90% -11.28 dB, Rayleigh 50% -10.78 / 90% None dB (SX1302 limit -20.0 dB)
+SF12/BW250 box: thr(1/h) 6 thr(1/day) 7  [p_hit 0.00875, floor 1.3e-04]  run law @thr 3: counted 1.50e-03 vs p^3 1.24e-03
+    lock @thr 6: AWGN 50% -12.9 / 90% -11.83 dB, Rayleigh 50% -12.19 / 90% None dB (SX1302 limit -20.0 dB)
+SF12/BW125 rtl: thr(1/h) 2 thr(1/day) 2  [p_hit 0.0005, floor 1.3e-04]  run law @thr 1: counted 0.00e+00 vs p^3 1.18e-05
+    lock @thr 2: AWGN 50% -10.2 / 90% -9.23 dB, Rayleigh 50% -9.25 / 90% None dB (SX1302 limit -20.0 dB)
+SF12/BW125 box: thr(1/h) 7 thr(1/day) 9  [p_hit 0.009375, floor 1.3e-04]  run law @thr 3: counted 7.50e-04 vs p^3 1.53e-03
+    lock @thr 7: AWGN 50% -12.76 / 90% -11.77 dB, Rayleigh 50% -11.0 / 90% None dB (SX1302 limit -20.0 dB)

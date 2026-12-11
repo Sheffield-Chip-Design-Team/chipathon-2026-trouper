@@ -59,7 +59,17 @@ module fpga_dsp_wrap #(
     parameter USE_EXT_PSRAM = 0,
     // Keep the controller/host SPI at 32 MHz but slow QPI pin transitions
     // for external-PSRAM characterization.
-    parameter integer PSRAM_QPI_CLK_DIV = 1
+    parameter integer PSRAM_QPI_CLK_DIV = 1,
+    // Bench-only data-nibble shim (Open Risks #72/#73, 2026-11-21): XOR mask applied to
+    // QPI DATA nibbles only (never command/address/wait), on both write and read, so the
+    // stored image is data^mask and the controller sees the original data. 0 = off
+    // (default, bit-identical to before). 5 (0101) removes every 4-line simultaneous
+    // rise from real IQ traffic. Never part of the ASIC.
+    parameter integer PSRAM_DATA_XOR = 0,
+    // Bench-only ILA trigger select (2026-11-21): 0 = trigger on a debug read (default,
+    // unchanged); 1 = trigger when CE# has been low for >= 64 consecutive dsp_clk cycles
+    // (2 us at 32 MHz; no legitimate QPI op exceeds ~45), i.e. a tCEM / stuck-CE# hunt.
+    parameter integer RISK72_TRIG_CE_LONG = 0
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -79,6 +89,11 @@ module fpga_dsp_wrap #(
     // -----------------------------------------------------------------------
     input  wire        inj_en,
     input  wire        inj_valid,
+    // One-clock pulse from axi_inj_ctrl (LOOP_CTRL.MOD_SYNC): clear the
+    // injection sd_remod state at a fixed point of every loop pass. The
+    // inj_en mux stays on the injected stream, so the chip input is never
+    // interrupted. Test-stimulus only.
+    input  wire        inj_sync,
     input  wire signed [7:0] inj_i0, inj_q0,
     input  wire signed [7:0] inj_i1, inj_q1,
     input  wire signed [7:0] inj_i2, inj_q2,
@@ -148,6 +163,8 @@ module fpga_dsp_wrap #(
     // back-end (internal BRAM model or external IOBUFs — see generate below).
     wire        ps_sck, ps_ce_n;
     wire [3:0]  ps_sio_out, ps_sio_in, ps_sio_oe;
+    // Pad-side SIO values (after the PSRAM_DATA_XOR shim; equal to ps_sio_* when it is 0).
+    wire [3:0]  pad_sio_out, pad_sio_in;
 
     // 2026-09-14 Open Risks #72 follow-up, part 3: the host-SPI wire was
     // proven clean (previous trace variant, see git history/Open Risks.md)
@@ -167,12 +184,21 @@ module fpga_dsp_wrap #(
     // RISK73_SC_TRACE precedent. Trigger stays on the RD_TRIG-specific
     // dbg_mode && !dbg_wr_mode edge from the previous variant.
     wire risk72_dbg_read_active = u_top.u_psram.dbg_mode && !u_top.u_psram.dbg_wr_mode;
-    assign risk72_trigger = risk72_dbg_read_active;
+    // CE#-low watchdog for the ILA (RISK72_TRIG_CE_LONG): consecutive dsp_clk cycles
+    // with the pad CE# low, saturating.
+    reg [7:0] ce_low_cyc;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)            ce_low_cyc <= 8'd0;
+        else if (ps_ce_n)      ce_low_cyc <= 8'd0;
+        else if (ce_low_cyc != 8'hFF) ce_low_cyc <= ce_low_cyc + 8'd1;
+    end
+    wire ce_long = (ce_low_cyc >= 8'd64);
+    assign risk72_trigger = (RISK72_TRIG_CE_LONG != 0) ? ce_long : risk72_dbg_read_active;
     assign risk72_trace = {
         ps_ce_n,                          // [31]
         ps_sck,                           // [30]
-        ps_sio_out,                       // [29:26]
-        ps_sio_in,                        // [25:22]
+        pad_sio_out,                      // [29:26] as driven on the pins (post-shim)
+        pad_sio_in,                       // [25:22] as seen on the pins (pre-unshim)
         u_top.u_psram.dbg_idx,            // [21:19] byte index within the 8-byte dbg burst
         u_top.u_psram.dbg_addr_cur[15:0], // [18:3]  low 16 bits of the address the debug
                                            //         engine is actually driving to the PSRAM
@@ -187,18 +213,20 @@ module fpga_dsp_wrap #(
     // muxed onto hw_iq_i/hw_iq_q in place of the real SX1257 pins.
     // =========================================================================
     wire [3:0] inj_mod_i, inj_mod_q;
+    // en low for one clock (inj_sync) clears the stimulus modulators only;
+    // muxed_iq below still selects them on inj_en.
 
     sd_remod u_inj_remod0 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i0), .in_q(inj_q0),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[0]), .out_q(inj_mod_q[0]));
     sd_remod u_inj_remod1 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i1), .in_q(inj_q1),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[1]), .out_q(inj_mod_q[1]));
     sd_remod u_inj_remod2 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i2), .in_q(inj_q2),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[2]), .out_q(inj_mod_q[2]));
     sd_remod u_inj_remod3 (.clk_32m(clk), .rst_n(rst_n), .in_i(inj_i3), .in_q(inj_q3),
-                            .in_valid(inj_valid), .en(inj_en),
+                            .in_valid(inj_valid), .en(inj_en & ~inj_sync),
                             .out_i(inj_mod_i[3]), .out_q(inj_mod_q[3]));
 
     wire [3:0] muxed_iq_i = inj_en ? inj_mod_i : hw_iq_i;
@@ -299,11 +327,39 @@ module fpga_dsp_wrap #(
     if (USE_EXT_PSRAM) begin : g_ext_psram
         assign psram_sck  = ps_sck;
         assign psram_ce_n = ps_ce_n;
+
+        // ---- PSRAM_DATA_XOR shim (bench only; see the parameter) -------------
+        // Output: trouper_top relaunches CE#/SIO on negedge clk and SCK rises on
+        // posedge clk while psram_sck_en_q is set. sck_edges counts SCK rising
+        // edges since CE# fell, so at each negedge it equals the index of the
+        // nibble being launched (0-1 cmd, 2-7 addr, 8+ write data). out_mask is
+        // registered on that same negedge, so it changes together with the data
+        // and never mid-nibble at an SCK edge (tHD).
+        // Input: data and wait nibbles arrive while CE# is low and the controller
+        // drives nothing (all OE low); wait-cycle samples are ignored by the
+        // controller, so XOR-ing the whole turnaround window is safe. QE init is
+        // SPI on SIO0 (OE=0001) and is never masked.
+        localparam [3:0] XMASK = PSRAM_DATA_XOR[3:0];
+        reg [3:0] sck_edges;
+        always @(posedge clk or negedge rst_n) begin
+            if (!rst_n)                                   sck_edges <= 4'd0;
+            else if (ps_ce_n)                             sck_edges <= 4'd0;
+            else if (u_top.psram_sck_en_q && sck_edges != 4'd8) sck_edges <= sck_edges + 4'd1;
+        end
+        reg [3:0] out_mask;
+        always @(negedge clk or negedge rst_n) begin
+            if (!rst_n) out_mask <= 4'd0;
+            else        out_mask <= (sck_edges == 4'd8) ? XMASK : 4'd0;
+        end
+        wire rd_window = !ps_ce_n && (ps_sio_oe == 4'b0000);
+        assign pad_sio_out = ps_sio_out ^ out_mask;
+        assign ps_sio_in   = pad_sio_in ^ (rd_window ? XMASK : 4'd0);
+
         genvar gi;
         for (gi = 0; gi < 4; gi = gi + 1) begin : g_sio_iobuf
             IOBUF u_iobuf (
-                .I  (ps_sio_out[gi]),   // controller → pad
-                .O  (ps_sio_in[gi]),    // pad → controller
+                .I  (pad_sio_out[gi]),  // controller → pad (post-shim)
+                .O  (pad_sio_in[gi]),   // pad → controller (pre-unshim)
                 .T  (~ps_sio_oe[gi]),   // T=0 drives; oe=1 means drive
                 .IO (psram_sio[gi])
             );
@@ -312,7 +368,9 @@ module fpga_dsp_wrap #(
         assign psram_sck  = 1'b0;
         assign psram_ce_n = 1'b1;
         assign psram_sio  = 4'bzzzz;
-        psram_model #(.ADDR_BITS(16)) u_psram_mem (
+        assign pad_sio_out = ps_sio_out;   // no shim on the internal model
+        assign pad_sio_in  = ps_sio_in;
+        psram_model #(.ADDR_BITS(18)) u_psram_mem (   // 256 KB: SC delay line for every SF, full replay up to M=2048 (~64 BRAM36)
             .clk_32m (clk),
             .rst_n   (rst_n),
             .ce_n    (ps_ce_n),

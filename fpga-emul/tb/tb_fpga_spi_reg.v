@@ -35,6 +35,7 @@ module tb_fpga_spi_reg;
         .hw_iq_q   (hw_iq_q),
         .inj_en    (1'b0),
         .inj_valid (1'b0),
+        .inj_sync  (1'b0),
         .inj_i0 (8'sd0), .inj_q0 (8'sd0),
         .inj_i1 (8'sd0), .inj_q1 (8'sd0),
         .inj_i2 (8'sd0), .inj_q2 (8'sd0),

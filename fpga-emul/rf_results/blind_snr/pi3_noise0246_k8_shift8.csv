@@ -1,0 +1,6 @@
+sf,bw,channel,snr_db,packets,pay,host_ant0_ser,host_mrc_ser,blind_sym,blind_err,blind_ser,blind_per,blind_pkts,blind_lag,blind_lag_agree,blind_ddr_status,blind_w_switch_phase,blind_straddle_sym,blind_straddle_err,blind_clean_sym,blind_clean_err
+7,250,rayleigh,-14.0,40,16,0.6546875,0.2296875,640,557,0.8703125,1.0,40,255,0.7,1,391,71,61,569,496
+7,250,rayleigh,-12.0,40,16,0.4484375,0.0625,640,495,0.7734375,1.0,40,255,0.875,1,492,74,55,566,440
+7,250,rayleigh,-10.0,40,16,0.3015625,0.0203125,640,469,0.7328125,1.0,40,255,0.8,1,1025,74,50,566,419
+7,250,rayleigh,-8.0,40,16,0.16875,0.003125,640,362,0.565625,0.95,40,255,0.9,1,237,74,43,566,319
+7,250,rayleigh,-6.0,40,16,0.1796875,0.0,640,272,0.425,0.875,40,255,0.95,1,1082,71,26,569,246

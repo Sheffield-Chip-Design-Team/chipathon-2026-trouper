@@ -102,6 +102,7 @@ module sc_detector (
     input  wire        delayed_valid,
     input  wire [3:0]  sf,
     input  wire [1:0]  sample_shift,
+    input  wire        filt_en,    // SC_FILT 0x1B[2] channel prefilter; see below
     input  wire [15:0] sc_thr,
     input  wire [1:0]  sc_hits_req,
     input  wire        sc_clr,     // re-arm: clear lock + detection state (packet done)
@@ -199,7 +200,15 @@ module sc_detector (
     // for every SF/BW. A near-full-scale (overdriven) symbol can still push the
     // shifted value past 13 bits -- sat13() clamps it there rather than wrap
     // (bounded, degraded, same policy as training_acc Open Risk #63).
-    wire [4:0] snap_sh = {1'b0, sf} + {3'b0, sample_shift} + 5'd2;
+    // EXPLORATORY 2026-12-09 (planning/sc-prefilter-study-2026-12-09.md):
+    // channel prefilter. With filt_on, cur and del are each integrate-and-
+    // dumped over D = 2^sample_shift samples (TACC_FILT-style boxcar, group
+    // sum + D/2 >>> sample_shift, int8), so the correlator sees chip-rate
+    // samples at in-channel SNR. Groups align to the symbol grid via
+    // sym_cnt[1:0]; non-dump samples feed zero operands (TDM unchanged), so a
+    // window sums M/D products and the snapshot shift drops sample_shift.
+    wire       filt_on = filt_en && (sample_shift != 2'd0);
+    wire [4:0] snap_sh = {1'b0, sf} + (filt_on ? 5'd0 : {3'b0, sample_shift}) + 5'd2;
 
     function signed [12:0] sat13;
         input signed [31:0] v;
@@ -226,6 +235,31 @@ module sc_detector (
     // At odd step N: tdm_mul_r = P_{N-1}, tdm_mul = P_N (comb).
     // =========================================================
     reg signed [7:0] tlat_ci0, tlat_qi0, tlat_di0, tlat_dq0;
+
+    // Prefilter group accumulators (|sum| <= 4*128+2 < 2^9).
+    reg signed [9:0] box_ci, box_cq, box_di, box_dq;
+    wire [1:0]  box_mask  = (sample_shift == 2'd2) ? 2'd3 : (sample_shift == 2'd1) ? 2'd1 : 2'd0;
+    wire        box_first = (sym_cnt[1:0] & box_mask) == 2'd0;
+    wire        box_dump  = (sym_cnt[1:0] & box_mask) == box_mask;
+    wire signed [9:0] box_rnd = (sample_shift == 2'd2) ? 10'sd2 : 10'sd1;
+    wire signed [9:0] box_ci_n = (box_first ? box_rnd : box_ci) + {{2{cur_i0_r[7]}}, cur_i0_r};
+    wire signed [9:0] box_cq_n = (box_first ? box_rnd : box_cq) + {{2{cur_q0_r[7]}}, cur_q0_r};
+    wire signed [9:0] box_di_n = (box_first ? box_rnd : box_di) + {{2{del_i0_r[7]}}, del_i0_r};
+    wire signed [9:0] box_dq_n = (box_first ? box_rnd : box_dq) + {{2{del_q0_r[7]}}, del_q0_r};
+    function signed [7:0] box_out;
+        input signed [9:0] v;
+        input        [1:0] ss;
+        input              dump;
+        begin
+            if (!dump)           box_out = 8'sd0;
+            else if (ss == 2'd2) box_out = v[9:2];
+            else                 box_out = v[8:1];
+        end
+    endfunction
+    wire signed [7:0] op_ci = filt_on ? box_out(box_ci_n, sample_shift, box_dump) : cur_i0_r;
+    wire signed [7:0] op_cq = filt_on ? box_out(box_cq_n, sample_shift, box_dump) : cur_q0_r;
+    wire signed [7:0] op_di = filt_on ? box_out(box_di_n, sample_shift, box_dump) : del_i0_r;
+    wire signed [7:0] op_dq = filt_on ? box_out(box_dq_n, sample_shift, box_dump) : del_q0_r;
 
     reg        tdm_busy;
     assign sc_tdm_busy_dbg = tdm_busy;
@@ -319,6 +353,7 @@ module sc_detector (
             acc_E0cur<= 32'sd0; acc_E0del<= 32'sd0;
             tlat_ci0 <= 8'sd0; tlat_qi0 <= 8'sd0;
             tlat_di0 <= 8'sd0; tlat_dq0 <= 8'sd0;
+            box_ci <= 10'sd0; box_cq <= 10'sd0; box_di <= 10'sd0; box_dq <= 10'sd0;
             tdm_busy    <= 1'b0;
             tdm_step    <= 4'd0;
             tdm_wait    <= 2'd0;
@@ -360,10 +395,12 @@ module sc_detector (
             // Sample arrives: latch inputs, start TDM
             // -----------------------------------------------------------------
             if (delayed_valid_r && !tdm_busy) begin
-                tlat_ci0 <= cur_i0_r; tlat_qi0 <= cur_q0_r;
-                tlat_di0 <= del_i0_r; tlat_dq0 <= del_q0_r;
-                tdm_a_r  <= cur_i0_r;
-                tdm_b_r  <= del_i0_r;
+                box_ci <= box_ci_n; box_cq <= box_cq_n;
+                box_di <= box_di_n; box_dq <= box_dq_n;
+                tlat_ci0 <= op_ci; tlat_qi0 <= op_cq;
+                tlat_di0 <= op_di; tlat_dq0 <= op_dq;
+                tdm_a_r  <= op_ci;
+                tdm_b_r  <= op_di;
                 tdm_step <= 4'd0;
                 tdm_wait <= 2'd0;
                 tdm_busy <= 1'b1;
@@ -494,10 +531,17 @@ module sc_detector (
                         sym_mag_sc <= eval_mag_acc;
                     end
                     default: begin
-                        // e_slice==0 means energy² < 8192 ADU — threshold
-                        // comparison degenerates to 0; suppress hit to avoid
-                        // false alarms on noise. Threshold is implicitly
-                        // SF-adaptive: A_min ∝ 1/√M, matching LoRa sensitivity.
+                        // e_slice (eval_e_acc[25:13]) == 0 means E_cur*E_del
+                        // < 8192 after the M-rescale; the threshold product
+                        // would be 0, so suppress the hit. The test itself is
+                        // normalised, NOT SF-adaptive: a hit needs
+                        // |C|^2/(E_cur*E_del) >= 2*SC_THR/2^13 (~0.112 at reset,
+                        // per-sample SNR ~0.5) at every SF; a longer symbol
+                        // only sharpens the transition. Because the snapshots
+                        // are rescaled by M, the e_slice guard is a minimum
+                        // INPUT LEVEL (~19 codes rms, -16.5 dBFS, SF-independent)
+                        // below which no hit fires however clean the signal.
+                        // See docs/report sec:sc-lock.
                         eval_hit           <= (eval_e_acc > 28'sd0) &&
                                               (eval_e_acc[25:13] > 13'sd0) &&
                                               ({1'b0, eval_mag_acc[27:1]} >=

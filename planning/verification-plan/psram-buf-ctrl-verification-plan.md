@@ -110,6 +110,8 @@ construction or register mechanics per `Traceability.md`'s own `Verif` column.
 | 23 | Real-capture replay at SF12/BW125 (deep address, ~1 MB depth) | SPEC-SIM | `cocotb/trouper_capture` | system-level corroboration | ⬜ planned |
 | 24 | FPGA emulation bring-up re-check | — | `fpga-emul/` `sim_inject` | system-level corroboration | ⬜ planned, blocked on Vivado regen |
 
+| 25 | Live capture continuity through replay packet end, all 64 sample-slot phases | EDGE-SIM | `cocotb/packet_end_capture` → `test_packet_end_capture.py::test_capture_continuity` | Open Risk #84; sample-loss observability (TRPR-PSR-020) | Directed regression added 2026-12-07. Unique sample IDs; every capture must advance `wr_ptr` by 8 and store all eight input bytes; every SC read with a full input history must return exactly sample k−N, including N samples after packet end. No alignment calibration or reliance on `sample_skip` as the oracle. Normal integration phase +3 is included. Registered in the explicit `xfail` group while #84 remains open; intended behavior is asserted normally, so failures exit nonzero. See `planning/risk84-packet-end-capture-assessment.md` for evidence and model limitations. |
+
 ### 1b. Run order — completed directed pass, then coverage/constrained-random (active)
 
 **Directed pass (closed):**
@@ -143,7 +145,15 @@ construction or register mechanics per `Traceability.md`'s own `Verif` column.
 
 ## 3. Regression command
 
-Every suite above lives under `cocotb/<dir>`, one `make` per directory, no aggregate runner exists:
+**Open Risk #84 (expected failure until fixed):** inside the simulation container,
+run `(cd cocotb/packet_end_capture && make)`, or select
+`SUITES=packet_end_capture` / `SUITE_GROUPS=xfail` with
+`cocotb/run_toplevel_regression_sge.sh`. This suite instantiates the controller
+directly with the falling-edge pad stage and PSRAM model. It is separate from
+the passing suites below. After a fix, move it into the runner's `core` group
+and require all 64 phases to pass.
+
+For standalone runs of the existing passing suites, use one `make` per `cocotb/<dir>` directory (the unified runner can also select suites):
 
 ```bash
 # Inside the hpretl/iic-osic-tools:chipathon26 container, repo at /foss/designs/lora-mimo

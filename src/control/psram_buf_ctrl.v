@@ -111,6 +111,10 @@ module psram_buf_ctrl #(
     // QPI state/SCK rate divider.  Production default is one controller clock
     // per QPI edge (32 MHz).  FPGA bring-up can lower only the off-chip QPI
     // rate while retaining the 32 MHz controller and host-SPI domains.
+    // DIV>1 is debug-port-only (Open Risks #78): every capture burst then
+    // exceeds the 64-clock sample period, capture_missed_now re-arms del_rdy
+    // continuously so SC never locks, and the one-cycle sck_stop guard expires
+    // before the sub24 step (SCK toggles with CE# low).
     parameter integer QPI_CLK_DIV = 1
 ) (
     input  wire        clk_32m,
@@ -139,6 +143,11 @@ module psram_buf_ctrl #(
     input  wire        W_commit,
     input  wire        packet_end,
     input  wire        packet_active,
+    // Blind block combining (BLIND_EN 0x27[4]): continuous fixed-delay replay,
+    // delay = replay_delay_samples[13:0] x 64 SAMPLES (host converts from
+    // symbols: 64-sample units make the byte offset pure wiring, no barrel
+    // shift); never exits while blind_en.
+    input  wire        blind_en,
     input  wire        clr_err,       // write-1 pulse: clear sticky error flags
 
     // QPI pad interface.  ce_n / sio_out / sio_oe and the raw sck_en are all
@@ -206,9 +215,9 @@ module psram_buf_ctrl #(
     // at zero simulated delay) but real physical margin that scales with
     // clock period, not something datasheet cycle-counting alone catches.
     // Unsigned/extra-only by design: the chip's own 6-cycle minimum is a
-    // hard floor (tACLK_min=2ns, no internal sync stage sits between
-    // sio_in and this capture -- see trouper_top.v's PSRAM_SIO_IN, a bare
-    // pad wire), so sampling *earlier* than sub14/39 can only race the chip
+    // hard floor (tACLK_min=2ns; sio_in arrives through trouper_top's single
+    // negedge psram_sio_in_q stage, no synchroniser -- Open Risks #79), so
+    // sampling *earlier* than sub14/39 can only race the chip
     // harder, never help; only added delay is ever a legitimate compensation.
     input  wire [3:0]  rd_wait_trim
 );
@@ -298,6 +307,9 @@ module psram_buf_ctrl #(
     // retiming: the shift settles long before the first iq_valid del-read uses it.
     reg [ABITS-1:0] del_addr;
     reg [ABITS-1:0] del_offset_r;
+    // Blind-mode replay distance in bytes = REPLAY_DELAY x 64 samples x 8 B.
+    wire [ABITS-1:0] blind_off = {replay_delay_samples[13:0], 9'd0};
+    reg             blind_r;        // S_REPLAY was entered by blind mode
     wire [ABITS-1:0] del_offset_c = ({{(ABITS-4){1'b0}}, 4'd8} << (sf[3:0] + sample_shift));
 
     // del_rdy: true once N iq_valid pulses have accumulated since qe_init_done.
@@ -419,8 +431,13 @@ module psram_buf_ctrl #(
     // is deliberately the READ-completion point, not the write-LAUNCH point
     // (sub==0) — see the del_rdy counter block for why the off-by-one only
     // goes away when anchored here.
+    // Anchored on sub==46 (the cycle that issues `del_valid <= del_rdy`) and
+    // qpi_step, not sub==44: the #72 read-burst split moved del_valid to
+    // sub==46, and counting at 44 let the Nth warm-up transaction's own
+    // slot -1 read out with del_valid=1 (Open Risks #76).  qpi_step makes it
+    // fire once per transaction at QPI_CLK_DIV>1 (Open Risks #78a).
     wire del_read_done_now = (state == S_WRITE) && qpi_busy && !dbg_mode &&
-                              (sub == 6'd44);
+                              (sub == 6'd46) && qpi_step;
 
     // capture_missed_now: true when a real capture attempt (iq_valid,
     // psram_en, qe_init_done) could not launch this cycle because the QPI
@@ -453,6 +470,7 @@ module psram_buf_ctrl #(
             wait_cnt       <= 16'd0;
             del_addr       <= {ABITS{1'b0}};
             del_offset_r   <= {ABITS{1'b0}};
+            blind_r        <= 1'b0;
             del_n_r        <= 15'd1;
             del_rdy        <= 1'b0;
             del_cnt        <= 15'd0;
@@ -614,7 +632,10 @@ module psram_buf_ctrl #(
             // advances on del_read_done_now, so a missed cycle just doesn't
             // increment it (correctly), and counting resumes cleanly once
             // real captures do.
-            if (!qe_init_done) begin
+            // !psram_en (Open Risks #86): with capture off wr_ptr freezes, so
+            // re-enabling would otherwise expose pre-pause samples as the delay
+            // line; restart warm-up instead.
+            if (!qe_init_done || !psram_en) begin
                 del_rdy <= 1'b0;
                 del_cnt <= 15'd0;
             end else if (sf != sf_prev || sample_shift != sample_shift_prev) begin
@@ -807,7 +828,10 @@ module psram_buf_ctrl #(
                     // Stage 2 below does the actual subtract/shift/subtract
                     // on the frozen snapshots -- see the buf_base declaration
                     // comment for the full write-arc-retiming rationale.
-                    if (sc_lock && !sc_lock_prev && psram_en) begin
+                    // !blind_en: a lock edge landing on the blind-entry cycle
+                    // would otherwise set buf_active inside blind replay
+                    // (formal counterexample, psram_buf_ctrl_blind.sby b_no_buf).
+                    if (sc_lock && !sc_lock_prev && psram_en && !blind_en) begin
                         lat_timing_ref_bb    <= timing_ref;
                         lat_iq_sample_cnt_bb <= iq_sample_cnt;
                         lat_wr_ptr_bb        <= wr_ptr;
@@ -865,6 +889,19 @@ module psram_buf_ctrl #(
                         rd_ptr        <= buf_base;
                         wait_armed    <= 1'b0;
                         replay_active <= 1'b1;
+                        state         <= S_REPLAY;
+                    end
+
+                    // Blind mode: enter the never-rewinding delay line at a
+                    // fixed distance behind the write pointer and stay there.
+                    // No packet context (buf_active stays 0, so no silence
+                    // gating and no REPLAY_MISSED); the first blind_off bytes
+                    // replay stale memory once at entry.
+                    if (blind_en && !buf_active && !qpi_busy && psram_en &&
+                        qe_init_done && !qspi_owner && !dbg_pend && !dbg_wr_pend) begin
+                        rd_ptr        <= (wr_ptr - blind_off) & AMASK;
+                        replay_active <= 1'b1;
+                        blind_r       <= 1'b1;
                         state         <= S_REPLAY;
                     end
 
@@ -1160,7 +1197,8 @@ module psram_buf_ctrl #(
                 // 2026-07-12, Open Risks #25).
                 // ------------------------------------------------------------
                 S_REPLAY: begin
-                    if (packet_end) begin
+                    if (blind_r ? !blind_en : packet_end) begin
+                        blind_r         <= 1'b0;
                         buf_base_valid  <= 1'b0;
                         buf_active      <= 1'b0;
                         bufbase_pending <= 1'b0;  // defensive: bufbase_pending
@@ -1316,8 +1354,10 @@ module psram_buf_ctrl #(
     // (confirmed 2026-07-05), which made every bind-based proof vacuous.
     // Do NOT delete this block (commit 0c0171a did, silently making the sby
     // proof prove nothing while still reporting PASS).
+`ifndef BLIND_FORMAL
     psram_buf_ctrl_formal u_psram_formal (
         .clk_32m        (clk_32m),
+        .blind_en       (blind_en),
         .rst_n          (rst_n),
         .psram_en       (psram_en),
         .qspi_owner     (qspi_owner),
@@ -1362,6 +1402,34 @@ module psram_buf_ctrl #(
         .sub            (sub),
         .ce_n           (ce_n)
     );
+`else
+    // Blind-mode proof (formal/psram_buf_ctrl_blind.sby, -D BLIND_FORMAL):
+    // the packet-mode checker above assumes !blind_en, this one does not.
+    psram_buf_ctrl_blind_formal u_psram_blind_formal (
+        .clk_32m        (clk_32m),
+        .rst_n          (rst_n),
+        .psram_en       (psram_en),
+        .qspi_owner     (qspi_owner),
+        .packet_active  (packet_active),
+        .sf             (sf),
+        .sample_shift   (sample_shift),
+        .sc_lock        (sc_lock),
+        .sc_lock_prev   (sc_lock_prev),
+        .buf_base_valid (buf_base_valid),
+        .blind_en       (blind_en),
+        .blind_r        (blind_r),
+        .blind_off      (blind_off),
+        .state          (state),
+        .wr_ptr         (wr_ptr),
+        .rd_ptr         (rd_ptr),
+        .buf_active     (buf_active),
+        .replay_active  (replay_active),
+        .qe_init_done   (qe_init_done),
+        .qpi_busy       (qpi_busy),
+        .sub            (sub),
+        .overflow       (overflow)
+    );
+`endif
 `endif
 
 endmodule

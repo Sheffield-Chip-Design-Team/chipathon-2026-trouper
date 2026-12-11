@@ -258,11 +258,32 @@ module trouper_top #(
     // nibble is published on the same negedge as the SCK enable (half-cycle
     // preload); no glitch/runt since the enable only changes while clk=0.
     wire [3:0] psram_sio_out_c, psram_sio_oe_c;   // combinational from u_psram (posedge domain)
+    wire [3:0] psram_sio_out_b;                   // psram_sio_out_c via antenna-split buffers
     wire       psram_ce_n_c, psram_sck_en_c;
     reg  [3:0] psram_sio_out_q, psram_sio_oe_q;   // negedge-relaunched -> pads
     reg  [3:0] psram_sio_in_q;                    // falling-edge read capture
     reg        psram_ce_n_q, psram_sck_en_q;
     // (the negedge relaunch process is with the other clk/rst_n logic below)
+
+    // Antenna fix (2026-12-10, job 9797): u_psram's sio_out flops sit in the
+    // core ~250 um from these pad-edge negedge flops; the router ran that net
+    // as one long Metal2 trunk onto the dffnrnq D gate (0.614 um^2, PAR
+    // 463/400) with its repair diodes behind a Metal3 hop, so DRT repair
+    // could not fix it.  A buf_4 (input gate 2.204 um^2, 3.6x) is pinned next
+    // to each SIO pad by MANUAL_GLOBAL_PLACEMENTS (trouper_top.json), so the
+    // long trunk always terminates on the larger gate.  Cells instantiated
+    // directly in this module (no wrapper, no generate) so the flattened
+    // names are plain `u_sio_antN`: a wrapper gave escaped dotted names
+    // (`\u_sio_ant0.antsplit`) that crash iverilog SDF annotation (job 9817).  ASIC build
+    // only (TROUPER_ASIC_CELLS); sims/FPGA/formal see a plain wire.
+`ifdef TROUPER_ASIC_CELLS
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant0 (.I(psram_sio_out_c[0]), .Z(psram_sio_out_b[0]));
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant1 (.I(psram_sio_out_c[1]), .Z(psram_sio_out_b[1]));
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant2 (.I(psram_sio_out_c[2]), .Z(psram_sio_out_b[2]));
+    gf180mcu_fd_sc_mcu7t5v0__buf_4 u_sio_ant3 (.I(psram_sio_out_c[3]), .Z(psram_sio_out_b[3]));
+`else
+    assign psram_sio_out_b = psram_sio_out_c;
+`endif
 
     assign {PSRAM_SIO_3_OUT, PSRAM_SIO_2_OUT,
             PSRAM_SIO_1_OUT, PSRAM_SIO_0_OUT} = psram_sio_out_q;
@@ -469,12 +490,16 @@ module trouper_top #(
             psram_ce_n_q    <= 1'b1;
             psram_sck_en_q  <= 1'b0;
         end else begin
-            psram_sio_out_q <= psram_sio_out_c;
+            psram_sio_out_q <= psram_sio_out_b;
             psram_sio_oe_q  <= psram_sio_oe_c;
-            // APS6404L read data is launched after SCK rises (tACLK up to
-            // 5.5 ns).  Capture in the middle of the high phase rather than
-            // racing it at that same rising edge; u_psram consumes this
-            // registered nibble on the following posedge.
+            // APS6404L read data is launched tACLK (2.0-5.5 ns) after SCK
+            // FALLS (datasheet 11.1), and PSRAM_SCK = sck_en_q & clk falls on
+            // this same negedge: this flop captures the nibble launched on the
+            // PREVIOUS falling edge, a full cycle later.  The same-edge new
+            // nibble is a hold race won only because pad-out + board + tACLK
+            // (>= 2 ns) + pad-in exceeds this flop's clock insertion; the
+            // signoff SDC's -clock_fall -min 2.0 input delay checks it (Open
+            // Risks #79/#69).  u_psram consumes the nibble on the next posedge.
             psram_sio_in_q  <= PSRAM_SIO_IN;
             psram_ce_n_q    <= psram_ce_n_c;
             psram_sck_en_q  <= psram_sck_en_c;
@@ -540,6 +565,7 @@ module trouper_top #(
     wire        rb_bw_sel;
     wire [1:0]  rb_sample_shift = rb_bw_sel ? 2'd2 : 2'd1;
     wire [1:0]  rb_sc_ant_sel;
+    wire        rb_sc_filt;       // 0x1B[2] SC_FILT channel prefilter (EXPLORATORY)
     wire        rb_array_sync_en;
     // Two-pin digital debug (planning/two-pin-digital-debug-plan.md)
     wire [7:0]  rb_dbg_ctrl0;   // 0x04: selector for the dedicated DBG0 pad
@@ -554,6 +580,8 @@ module trouper_top #(
     wire [1:0]  rb_sc_hits_req;
     wire [7:0]  rb_pkt_timeout_syms;
     wire [3:0]  rb_tacc_window_syms;
+    wire        rb_blind_en;      // 0x27[4] continuous blind block combining
+    wire        rb_tacc_filt;     // 0x27[5] covariance-path prefilter
     wire [15:0] rb_replay_delay_samples;
     wire [1:0]  rb_replay_backdate_syms; // 0x7B REPLAY_BACKDATE_SYMS (Open Risk #81)
     wire        rb_w_commit_pulse;
@@ -637,6 +665,10 @@ module trouper_top #(
     wire signed [7:0] psram_del_i0, psram_del_q0;  // branch 0, N-sample delayed
     wire              psram_del_valid;               // pulses when cur/del pair ready
     wire        sc_lock;    // declared here to avoid forward-reference; driven by u_sc
+    // Driven by the Stage 7 packet FSM below; declared here because u_sc's
+    // sc_clr and the noise-trigger qualification use it (Icarus rejects a net
+    // used before its declaration).
+    wire        packet_active;
     wire        sc_lock_natural_pulse;
     wire        rb_sc_force_lock; // manual SC lock override (SC_FORCE_LOCK 0x19); declared here to avoid forward-reference
     wire        rb_rx_hold;       // RX_HOLD (0x1A[0]); declared here to avoid forward-reference
@@ -665,6 +697,7 @@ module trouper_top #(
         .delayed_valid  (psram_del_valid),
         .sf             (rb_sf_cfg),
         .sample_shift   (rb_sample_shift),
+        .filt_en        (rb_sc_filt),
         .sc_thr         (rb_sc_thr),
         .sc_hits_req    (rb_sc_hits_req),
         // Re-arm the detector when the packet FSM returns to IDLE, and hold it
@@ -674,7 +707,16 @@ module trouper_top #(
         // writable" and "detector able to lock" mutually exclusive -- the
         // interlock the scoped-MCP settling exceptions rely on (Open Risks
         // #43, planning/mcp-config-settle-gate-design.md).
-        .sc_clr         (packet_done_pulse | rb_rx_hold),
+        // BLIND_EN holds it cleared too: blind mode has no packet context,
+        // and sc_clr also overrides SC_FORCE_LOCK / ARRAY_ACQ peer locks.
+        // (packet_active && !sc_lock) -- Open Risks #85: once a packet is
+        // running, sc_lock only drops if RX_HOLD cleared it mid-packet; keep
+        // the detector cleared until packet_end so releasing RX_HOLD early
+        // cannot lock a second time inside the same packet.  Every lock path
+        // raises sc_lock before pcfsm raises packet_active, so a normal
+        // packet never sees this term.
+        .sc_clr         (packet_done_pulse | rb_rx_hold | rb_blind_en |
+                         (packet_active && !sc_lock)),
         .sc_lock_force  (rb_sc_force_lock),
         .sc_lock_sync   (array_peer_lock_pulse),
         .sc_lock        (sc_lock),
@@ -717,10 +759,7 @@ module trouper_top #(
     wire [17:0]        n_acc;
     wire               training_armed;
     wire               rb_noise_trig;    // firmware-triggered noise measurement pulse
-    // Declared here (driven by the Stage 7 packet FSM below) because the
-    // noise-trigger qualification above needs it; Icarus rejects a net that
-    // is used before its declaration.
-    wire               packet_active;
+    // packet_active is declared with sc_lock above (u_sc's sc_clr uses it).
     // A noise window is an idle-only operation.  It cannot replace either an
     // in-flight training window or a packet whose training window has already
     // completed: in the latter case re-arming would overwrite the Z snapshot
@@ -764,6 +803,8 @@ module trouper_top #(
         .sf           (rb_sf_cfg),
         .sample_shift (rb_sample_shift),
         .tacc_window_syms (rb_tacc_window_syms),
+        .blk_mode     (rb_blind_en),
+        .filt_en      (rb_tacc_filt),
         .noise_trig   (noise_trig_accept),
         .Zpair_i0 (Zpair_i[0]), .Zpair_q0 (Zpair_q[0]),
         .Zpair_i1 (Zpair_i[1]), .Zpair_q1 (Zpair_q[1]),
@@ -1008,6 +1049,7 @@ module trouper_top #(
         .init_start   (rb_psram_ctrl[0] & ~rb_psram_ctrl[3]),
         .qspi_owner   (rb_psram_ctrl[3]),
         .packet_active(packet_active_ps),
+        .blind_en     (rb_blind_en),
         .sf           (rb_sf_cfg),
         .sample_shift (rb_sample_shift),
         .sc_ant_sel   (rb_sc_ant_sel),
@@ -1146,8 +1188,10 @@ module trouper_top #(
         .W_re1 (rb_w_shadow[95:88]),  .W_im1 (rb_w_shadow[79:72]),
         .W_re2 (rb_w_shadow[63:56]),  .W_im2 (rb_w_shadow[47:40]),
         .W_re3 (rb_w_shadow[31:24]),  .W_im3 (rb_w_shadow[15:8]),
-        .W_valid   (W_valid),
-        .mode      (active_mode[0]),    // 0=MRC, 1=bypass
+        // Blind mode: always MRC on the continuous replay stream; the host
+        // rewrites the W shadow once per block (write-lock lifted in reg_bank).
+        .W_valid   (W_valid || rb_blind_en),
+        .mode      (active_mode[0] && !rb_blind_en),    // 0=MRC, 1=bypass
         .bypass_ant(bypass_ant),
         .post_gain_shift(rb_comb_post_gain_shift),
         .y_i    (comb_y_i),
@@ -1409,6 +1453,7 @@ module trouper_top #(
         .sf_cfg          (rb_sf_cfg),
         .bw_sel          (rb_bw_sel),
         .sc_ant_sel      (rb_sc_ant_sel),
+        .sc_filt         (rb_sc_filt),
         .array_sync_en   (rb_array_sync_en),
         .dbg_ctrl0       (rb_dbg_ctrl0),
         .dbg_ctrl1       (rb_dbg_ctrl1),
@@ -1433,6 +1478,8 @@ module trouper_top #(
         .rx_hold         (rb_rx_hold),
         .noise_trig      (rb_noise_trig),
         .tacc_window_syms (rb_tacc_window_syms),
+        .blind_en        (rb_blind_en),
+        .tacc_filt       (rb_tacc_filt),
         .replay_delay_samples (rb_replay_delay_samples),
         .replay_backdate_syms (rb_replay_backdate_syms)
     );

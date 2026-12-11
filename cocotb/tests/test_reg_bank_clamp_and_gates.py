@@ -38,26 +38,31 @@ from test_reg_bank_rw_map import _bring_up
 @cocotb.test()
 async def test_tacc_window_syms_full_clamp_sweep(dut):
     """Every possible write byte 0x00-0xFF: floor-clamp wdata[3:0] to a
-    minimum of 8, and confirm reserved bits[7:4] never leak into storage or
-    readback."""
+    minimum of 8, store BLIND_EN [4] / TACC_FILT [5] verbatim, and confirm
+    reserved bits[7:6] never leak into storage or readback."""
     await _bring_up(dut)
     assert int(dut.rx_hold.value) == 1, "expected RX_HOLD set out of reset (cfg_wr_ok gate)"
 
     for wval in range(256):
         await write_reg(dut, 0x27, wval)
         field = wval & 0x0F
-        expected = field if field >= 8 else 8
+        expected = (wval & 0x30) | (field if field >= 8 else 8)
         got = await peek(dut, 0x27)
         assert got == expected, (
             f"TACC_WINDOW_SYMS: wrote 0x{wval:02X} expected 0x{expected:02X} got 0x{got:02X}"
         )
-        assert (got & 0xF0) == 0, (
-            f"TACC_WINDOW_SYMS reserved bits[7:4] leaked: wrote 0x{wval:02X} got 0x{got:02X}"
+        assert (got & 0xC0) == 0, (
+            f"TACC_WINDOW_SYMS reserved bits[7:6] leaked: wrote 0x{wval:02X} got 0x{got:02X}"
         )
-        assert int(dut.tacc_window_syms.value) == expected, (
+        assert int(dut.blind_en.value) == (wval >> 4) & 1, (
+            f"blind_en output: wrote 0x{wval:02X} got {int(dut.blind_en.value)}")
+        assert int(dut.tacc_filt.value) == (wval >> 5) & 1, (
+            f"tacc_filt output: wrote 0x{wval:02X} got {int(dut.tacc_filt.value)}")
+        assert int(dut.tacc_window_syms.value) == expected & 0x0F, (
             f"tacc_window_syms output: wrote 0x{wval:02X} expected {expected} "
             f"got {int(dut.tacc_window_syms.value)}"
         )
+    await write_reg(dut, 0x27, 0x08)   # leave blind mode / filter off
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +76,8 @@ SINGLE_PORT_GATED = [
     (0x0B, 0x33, 0xCC, "pkt_timeout_syms", 0xFF),
     (0x0E, 0x03, 0x01, "sc_hits_req", 0x03),
     (0x27, 0x0C, 0x09, "tacc_window_syms", 0x0F),
+    (0x27, 0x18, 0x08, "blind_en", 0x01),    # BLIND_EN [4]
+    (0x27, 0x28, 0x08, "tacc_filt", 0x01),   # TACC_FILT [5]
     (0x77, 0xA5, 0x5A, None, None),  # checked via replay_delay_samples[7:0]
     (0x78, 0xB4, 0x4B, None, None),  # checked via replay_delay_samples[15:8]
 ]

@@ -1,0 +1,27 @@
+SF12/BW125 rtl  : matched SC_THR    1 (noise p_hit 2.65e-02); reset 0x1CC noise p_hit 0.00e+00
+SF12/BW125 box  : matched SC_THR    7 (noise p_hit 9.00e-03); reset 0x1CC noise p_hit 0.00e+00
+SF12/BW125 ideal: matched SC_THR    7 (noise p_hit 9.50e-03); reset 0x1CC noise p_hit 0.00e+00
+SF12/BW125 -24.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -23.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -22.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -21.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -20.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -19.0 dB  rtl: 0.01 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -18.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -17.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.00 (reset 0.00)
+SF12/BW125 -16.0 dB  rtl: 0.00 (reset 0.00)  box: 0.00 (reset 0.00)  ideal: 0.01 (reset 0.00)
+SF12/BW125 -15.0 dB  rtl: 0.00 (reset 0.00)  box: 0.01 (reset 0.00)  ideal: 0.08 (reset 0.00)
+SF12/BW125 -14.0 dB  rtl: 0.01 (reset 0.00)  box: 0.07 (reset 0.00)  ideal: 0.33 (reset 0.00)
+SF12/BW125 -13.0 dB  rtl: 0.08 (reset 0.00)  box: 0.27 (reset 0.00)  ideal: 0.89 (reset 0.00)
+SF12/BW125 -12.0 dB  rtl: 0.36 (reset 0.00)  box: 0.87 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125 -11.0 dB  rtl: 0.78 (reset 0.00)  box: 0.99 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125 -10.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125  -9.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125  -8.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125  -7.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125  -6.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.00)
+SF12/BW125  -5.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.04)
+SF12/BW125  -4.0 dB  rtl: 1.00 (reset 0.00)  box: 1.00 (reset 0.00)  ideal: 1.00 (reset 0.04)
+  SF12/BW125 rtl   matched-FA: 50% lock at -11.7 dB, 90% at -10.5 dB
+  SF12/BW125 box   matched-FA: 50% lock at -12.6 dB, 90% at -11.8 dB
+  SF12/BW125 ideal matched-FA: 50% lock at -13.7 dB, 90% at -12.9 dB

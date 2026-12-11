@@ -60,6 +60,7 @@ module tb_fpga_dsp_chain;
         .hw_iq_q    (4'h0),
         .inj_en     (inj_en),
         .inj_valid  (inj_valid),
+        .inj_sync   (1'b0),
         .inj_i0 (inj_i), .inj_q0 (inj_q),
         .inj_i1 (inj_i), .inj_q1 (inj_q),
         .inj_i2 (inj_i), .inj_q2 (inj_q),

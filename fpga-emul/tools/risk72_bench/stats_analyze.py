@@ -8,6 +8,8 @@ recs = [json.loads(l) for p in args for l in open(p) if l.strip()]
 nib = lambda bs: [n for b in bs for n in (b >> 4, b & 0xF)]
 pc = lambda x: bin(x).count('1')
 WAIT = 0x0  # bus state before data nibble 0 (ILA: 0000 during the wait cycles)
+import os
+BUS_XOR = int(os.environ.get('BUS_XOR', '0'), 0)   # shim mask: hazards keyed on ON-BUS nibbles = data ^ BUS_XOR
 
 def classify(exp, rx):
     e, r = nib(exp), nib(rx)
@@ -31,7 +33,7 @@ for R in recs:
     if R['kind'] == 'ref': refs.append((R['t'], c1 == 'pass'))
     if c1 in ('abort_high', 'abort_const'): tails['%X' % nib(R['r1'])[-1]] += 1
     if c1 not in ('pass', 'abort_high', 'abort_const'): continue   # hazard model only for clean abort/pass reads
-    e = nib(R['exp']); prev = [WAIT] + e[:-1]
+    e = [n ^ BUS_XOR for n in nib(R['exp'])]; prev = [WAIT] + e[:-1]
     for i in range(min(k1, 15) + 1):
         a, b = prev[i], e[i]; key = (pc(~a & b & 0xF), pc(a & ~b & 0xF))
         hit = (i == k1)

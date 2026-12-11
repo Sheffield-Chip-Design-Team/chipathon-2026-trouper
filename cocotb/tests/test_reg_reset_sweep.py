@@ -58,7 +58,7 @@ REG_RESET.update({
     0x09: 0x07,  # SF_CFG
     0x0B: 0x50,  # PKT_TIMEOUT_SYMS
     0x0C: 0x01,  # SC_THR_HI
-    0x0D: 0xCC,  # SC_THR_LO
+    0x0D: 0x00,  # SC_THR_LO (reset SC_THR 0x0100)
     0x0E: 0x02,  # SC_HITS_REQ
     0x0F: 0x10,  # COMB_CFG (REMOD_BACKOFF_SHIFT=1 at [5:4])
     0x1A: 0x01,  # RX_HOLD: SET out of reset -- the receiver comes up disabled

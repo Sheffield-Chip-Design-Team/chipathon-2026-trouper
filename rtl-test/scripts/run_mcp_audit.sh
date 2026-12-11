@@ -87,7 +87,7 @@ EOF
 chmod +x "$JOB_SCRIPT"
 
 JOB_NAME="mcp-audit-${STAGE}-$(date +%Y%m%d-%H%M%S)"
-JOB_ID=$(hqsub --name "$JOB_NAME" --cpus 2 --mem 4G --project lora-mimo \
+JOB_ID=$(hqsub --name "$JOB_NAME" --image chipathon26 --cpus 2 --mem 4G --project lora-mimo \
     --snapshot-exclude 'rtl-test/cocotb_trouper_capture/**' \
     --snapshot-exclude 'ip/**' \
     --snapshot-exclude 'cocotb/**' \

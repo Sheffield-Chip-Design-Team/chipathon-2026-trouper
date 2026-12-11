@@ -1,21 +1,20 @@
 # trouper_top — Final P&R Outputs
 
-Curated P&R outputs from **SGE job 8671**
-(`pnr_a40_scclr_fix`, 2026-11-21), produced from the canonical
-`src/config/trouper_top.json` (`CTS_APPLY_NDR=none`, `MAX_WIRE_LENGTH` 450,
-signoff SDC v33) on the 1675 × 1110 µm A40 die. They supersede the job-5861
-collateral.
+Curated P&R outputs from **SGE job 9813**
+(`pnr_a40_moderate_v2c_pin`, 2026-12-10), on the 1675 × 1110 µm A40 die:
+128 355 instances, 74.3 % utilisation, 1.317 mm² standard-cell area. They
+supersede the job-8671 collateral.
 
-The run's `src/config/` is byte-identical to `main`, and so is its RTL apart
-from comments: `sc_detector.v` matches exactly, and the other four differing
-files (`training_acc.v`, `psram_buf_ctrl.v`, `sd_remod.v`, `trouper_top.v`)
-differ only in the comment cleanup of `5d5f455`, which landed after the run.
-Since 5861 it adds one RTL change: `sc_detector` keeps `iq_inc_pending` across
-`sc_clr` (`bc6c73d`, PR #59), which fixes `timing_ref` drifting by one sample
-count per packet.
+**Source.** RTL and `src/config/` at `b049ddd` on `fix/moderate-risks-b`.
+Since 8671 that adds blind block combining (`BLIND_EN`/`TACC_FILT`,
+`f7cb444`/`22e97a7`), the exploratory SC_FILT prefilter (`b59d728`), the
+moderate Open Risks RTL fixes #85/#86/#87/#76/#77 (`884a955`, `7704b42`),
+and four pad-pinned `buf_4` antenna buffers on the PSRAM SIO outputs
+(`b049ddd`, antenna 0). The later commit `5b9cac2` instantiates those
+buffers directly instead of through a wrapper; this netlist still has the
+wrapper names (`\u_sio_antN.antsplit`). Logic is identical.
 
-All out-of-flow gates below ran on `hpretl/iic-osic-tools:chipathon26`
-(asserted per job in its `manifest.json` `tool_image`).
+All out-of-flow gates below ran on `hpretl/iic-osic-tools:chipathon26`.
 
 ## PDN-bridge routing keepout (`src/config/pdn_cfg.tcl`)
 
@@ -42,122 +41,116 @@ Two earlier keepout attempts failed and are recorded so they are not retried:
 
 **M2/M3-only** (unchanged since job 5682) evicts signal M3/via2 from the
 bridge zones while leaving M4/M5 free for the core ring. **Re-verified on job
-8671's routed DEF:** VDD M5 north ring one continuous segment
+9813's routed DEF** (see Extended checks): VDD M5 north ring one continuous segment
 `x[8.12, 1666.84]`, VSS M4 west ring one segment `y[1.68, 1107.68]`, and
 **zero signal M2–M5 wires in either bridge zone**. As a negative control, the
 same parser run on a mid-die box of the same size finds signal M2/M3/M4 wires.
 
 ## GDS
 
-`gds/trouper_top.gds` is the job-8671 flow streamout with the 12 A40 power
-bridges inserted (`tools/build_a40_pdn_bridges.py`, unchanged; SGE job 9489).
-Adds geometry only — every standard-cell/macro coordinate is preserved. Layer
-deltas top-cell: M2 +24, Via2 +1152, M3 +24, Via3 +1152, M4 +18, Via4 +576,
-M5 +6 (identical to every previous promote).
+`gds/trouper_top.gds` is the job-9813 flow streamout (md5
+`9d3833c41ca6183a3c567a825042755b`) with the 12 A40 power bridges inserted
+(`tools/build_a40_pdn_bridges.py`, unchanged; SGE job 9815). Adds geometry
+only. Layer deltas top-cell: M2 +24, Via2 +1152, M3 +24, Via3 +1152, M4 +18,
+Via4 +576, M5 +6 (identical to every previous promote).
 
-**md5 of `gds/trouper_top.gds`: `f02069fde1e7613d2a2aa305069709b7`**
-(streamout `d09ec38fa3794d828e55f268229adfad`).
+**md5 of `gds/trouper_top.gds`: `5e92a3db2723b1a4e3a0404c688dab4c`**
 
-## KLayout 63-table DRC — job 9492
+From this promote on, `gds/`, `def/`, `nl/`, `pnl/` and `spice/` are stored
+in Git LFS (`.gitattributes`); earlier `final/` versions are plain Git blobs.
+
+## KLayout 63-table DRC — job 9819
 
 Full guarded run (`rtl-test/scripts/klayout_drc_guarded.sh`, per-job copy)
-against the exact bridged GDS above (md5 `f02069fd…`, staged and checked before
-submit). **63/63 tables ran, 0 violations** — `reports missing 0`,
-`truncated 0`, `exceptions 0`, `RESULT: PASS`, guard exit 0.
-
-Every pnr-post job for this promote (9489–9493) was submitted with
-`--image chipathon26`. `run_mcp_audit.sh` calls `hqsub` itself without that
-flag, so it ran behind a PATH shim that adds it.
+against the exact bridged GDS above. **63/63 tables ran, 0 violations** —
+`reports missing 0`, `truncated 0`, `exceptions 0`, `RESULT: PASS`, guard
+exit 0.
 
 ## Signoff summary
+
+Signoff target is TT setup + hold at all corners; SS is context only
+(Open Risks #1/#40).
 
 | Check | Result |
 |---|---:|
 | Antenna violations | 0 nets / 0 pins |
 | Route DRC | 0 |
 | Magic DRC | 0 |
-| LVS (flow, base streamout / DEF) | 0 errors; circuits match uniquely |
+| LVS (flow, base streamout / DEF) | 0 errors |
 | XOR (GDS vs flow) | 0 differences |
-| PDN power-grid violations | 0 (VDD, VSS); worst IR drop 1.76 mV (0.05 %) |
-| KLayout 63-table DRC (bridged GDS, job 9492) | 63/63 ran, 0 violations |
-| Hold (flow STA corners) | MET (WNS 0, TNS 0); worst slack +0.123 ns at `max_ff` |
-| MCP scoped-exception audit (synth 9490 + route 9493) | PASS — 14 groups each; baseline re-approved (see below) |
-| Host-SPI post-route GLS/SDF (nom_tt, job 9491) | PASS |
+| PDN power-grid violations | 0 (VDD, VSS); worst IR drop 1.81 mV (0.05 %) |
+| KLayout 63-table DRC (bridged GDS, job 9819) | 63/63 ran, 0 violations |
+| Hold (flow STA corners) | MET (TNS 0); worst slack +0.108 ns at `max_ff` |
+| TT setup, signoff SDC v34 (9 corners, job 9835) | MET; nom/min/max-RC TT +1.75 / +2.67 / +0.66 ns |
+| MCP scoped-exception audit (synth 9837 + route 9838) | PASS — 6 groups each; baseline re-approved |
+| Host-SPI post-route GLS/SDF (job 9822) | PASS at nom_tt and max_ff, 16/16 checks each |
 
-**MCP baseline re-approval.** Both stages first failed "resolved MCP object
-set changed". I reviewed this before running `--update-baseline`. In all 14
-groups, in both stages, the setup/hold multipliers, `-through` object lists
-and endpoint counts match the job-5861 baseline exactly (`sc_quasi_static`:
-6 throughs, 289 endpoints, unchanged). Every anonymised `_NNNNN_` endpoint
-moved by the same −126. That is netlist renumbering; no arc was added or
-dropped. The baseline was re-approved from the exact evidence reviewed.
+**Signoff SDC v34.** The signoff SDC now keeps only the six multicycle
+groups TT needs (`paced_dsp`, `tacc_accumulate`, `timing_ref_hits`,
+`timing_ref_config`, `training_operand`, `pcfsm_quasi_static`); the other
+ten are checked single-cycle. The flow STA in `metrics.json` and
+`reports/sta/` ran with the earlier full-exception SDC (v33); the v34
+numbers come from the 9-corner re-run on this netlist and SPEFs. The needed
+set is route-dependent, so re-run that check on any future promote (Open
+Risks #43).
 
-**GLS (job 9491)** — netlist md5 `6ed30f00…`, nom_tt SDF `cf4726d9…`: reset
-release, CHIP_ID `0xA7` / CHIP_REV `0x01`, MISO low after read, min-CS-hold
-write + readback, min CS-high gap, 8-byte W-bank burst + auto-inc readback,
-read-byte snapshot stability — all pass, 0 failures.
+**GLS (job 9822).** Run on a copy of this netlist with the four escaped
+`\u_sio_antN.antsplit` names renamed to `u_sio_antN_antsplit`, because
+iverilog SDF annotation crashes on escaped dotted names (job 9817). The
+rename was diffed to touch only those names. Netlist md5 `24172566…`, SDFs
+nom_tt `049ed6c8…`, max_ff `3babf095…`. Reset release, CHIP_ID `0xA7` /
+CHIP_REV `0x01`, MISO low after read, min-CS-hold write + readback, min
+CS-high gap, 8-byte W-bank burst + auto-inc readback, read-byte snapshot
+stability — all pass at both corners.
 
-## Post-P&R timing
+## Post-P&R timing (flow STA, SDC v33)
 
 | Corner | Setup WNS | Setup TNS | Hold WS |
 |---|---:|---:|---:|
-| `nom_tt_025C_3v30` | +4.969 ns | 0 | +0.601 ns |
-| `max_ff_n40C_3v60` | +8.115 ns | 0 | +0.123 ns |
-| `max_ss_125C_3v00` | **−15.882 ns** | −1181.5 ns | +1.774 ns |
+| `nom_tt_025C_3v30` | +4.343 ns | 0 | +0.580 ns |
+| `max_ff_n40C_3v60` | +7.696 ns | 0 | +0.108 ns |
+| `max_ss_125C_3v00` | **−16.469 ns** | −720.9 ns | +1.735 ns |
 
-The `max_ss_125C_3v00` corner is the FD 5 V-cell voltage problem (#1/#40),
-pursued as a waiver — not a closure claim. The worst SS path is still in
-`u_remod` (CIFF3): `u_remod.term_step[3]` → `u_remod.interp_q[5]`.
+8671 had +4.969 / +8.115 / −15.882 ns. The SS corner is the FD 5 V-cell
+voltage problem (#1/#40), context only. The worst SS path is still in
+`u_remod`: `u_remod.term_step[2]` → `u_remod.interp_i[4]`.
 
-## Extended checks (re-run on job 8671)
+## Extended checks (re-run on job 9813)
 
-These four checks were last run on job 5682 and owed since. All were re-run
-on 8671 with the same recipes (5732/5733, 5719, 5687, 5742), adapted only for
-paths, all on `chipathon26`:
+Same recipes as the 8671 runs (jobs 9494–9498), adapted only for paths, all
+on `chipathon26`:
 
 | Check | Job | Result |
 |---|---|---|
-| **Bridged-GDS LVS**: Magic extraction from the bridged GDS (md5 `f02069fd…`), std cells LEF-abstracted, netgen `-blackbox` vs `pnl/trouper_top.pnl.v` | 9494 | **Circuits match uniquely**, 40962 devices / 40968 nets on both sides |
-| …negative control: same recipe on a copy with an M1 VDD↔VSS short injected at x=800 µm, y[500,545] | 9495 | Fails as it must: "Ports VSS and VDD are electrically shorted", net-count mismatch, "Netlists do not match" |
-| **A40 tile seam trace**: swap the bridged A40 into `SSCS_2026_01` (snapshot `2026-09-07T1200Z`, newer than the v6 tile 5719 used), XOR, then KLayout connectivity trace | 9496 | XOR: 0 polygons changed outside the A40 halo on any layer (cont…m5). Trace: all 12 checks pass, and the report is field-for-field identical to 5719. Core VDD/VSS reach chip `A40_VDD`/shared VSS, VDD ≠ VSS, no foreign labels on either rail, all 12 bridge stacks on-net, 25 signal pads checked with no rail short |
-| **Standalone `min_ff` hold STA**: `ff_n40C_3v60` liberty + min-RC SPEF + ODB, plus host-SPI GLS at that SDF (`MINIMUM`) | 9497 | Hold worst slack **+0.12 ns**, TNS 0 (5682: +0.12 ns). GLS at min_ff: PASS, all markers |
-| **SS at the raised rail**: `honest_sta.tcl` with max SPEF + signoff SDC v25_b6 | 9498 | `ss_125C_3v00`: WNS −15.72 ns / TNS −1165.3 ns. **`ss_125C_4v50`: WNS +1.30 ns, TNS 0**, hold +0.91 ns. 5682 had +3.39 ns, so margin at 4.5 V is down 2.1 ns |
+| **Bridged-GDS LVS**: Magic extraction from the bridged GDS (md5 `5e92a3db…`), std cells LEF-abstracted, netgen `-blackbox` vs `pnl/trouper_top.pnl.v` | 9839 | **Circuits match uniquely**, 41688 devices / 41692 nets on both sides |
+| …negative control: same recipe on a copy with an M1 VDD↔VSS short injected at x=800 µm, y[500,545] | 9840 | Fails as it must: "Ports VSS and VDD are electrically shorted", "Netlists do not match" |
+| **A40 tile seam trace**: swap the bridged A40 into `SSCS_2026_01` (snapshot `2026-09-07T1200Z`), XOR, then KLayout connectivity trace | 9841 | XOR: 0 polygons changed outside the A40 halo on any layer (cont…m5). Trace: all 12 checks pass, verdict PASS. Core VDD/VSS reach chip `A40_VDD`/shared VSS, VDD ≠ VSS, all 12 bridge stacks on-net, 25 signal pads checked with no rail short |
+| **Standalone `min_ff` hold STA**: `ff_n40C_3v60` liberty + min-RC SPEF + ODB, plus host-SPI GLS at that SDF (`MINIMUM`) | 9842 | Hold worst slack **+0.11 ns**, TNS 0 (8671: +0.12 ns). GLS at min_ff: PASS, 16/16 (same renamed-instance copy as job 9822; the 130 SDF "could not find net" warnings match 8671's run exactly) |
+| **SS at the raised rail**: `honest_sta.tcl` with max SPEF + signoff SDC v33 | 9844 | `ss_125C_3v00` control: WNS −16.43 ns / TNS −706.7 ns. **`ss_125C_4v50`: WNS +1.01 ns, TNS 0**, hold +0.89 ns (8671: +1.30 ns) |
+| **Bridge keepout on the routed DEF** | — | Zero signal M2–M5 wires in either bridge zone (a same-size mid-die control box finds 207 segments). VDD M5 north ring one segment `x[8.12, 1666.84]`, VSS M4 west ring one segment `y[1.68, 1107.68]` — identical to 8671 |
 
-The tile seam trace's two hard-coded single-point pad probes
-(`dvdd_pad_probe`/`dvss_pad_probe`) land on the opposite rail. That is the
-same probe-placement artifact as in 5719, documented in the SSCS_2026
-`a40_lvs_selfcheck/SEAM_RESULT.md`. The authoritative short test is the
-net-identity check, which passes.
-
-Assembled-die device LVS of the full tile is still integrator scope (Open
+Job 9842 prints `EXIT 1` because the script's last command `head`s a
+`sdf_annotate.log` that the harness never writes; the 8671 run has the same
+tail. Assembled-die device LVS of the full tile is integrator scope (Open
 Risk #53).
 
 ## Known gaps (carried, not signed off)
 
-- **SS setup WNS/TNS** at `max_ss_125C_3v00`: −15.88 ns / −1181.5 ns,
-  **better than 5861's −19.06 ns / −1199.1 ns** but still short of 5682's
-  −12.90 ns. The `sc_detector` change is tiny, so treat the +3.2 ns as P&R
-  run-to-run variation, not an RTL win. The worst path is `u_remod`. The #1/#40
-  voltage waiver applies, and SS closes at 4.5 V with +1.30 ns (job 9498),
-  less margin than 5682's +3.39 ns.
+- **SS setup** at `max_ss_125C_3v00`: −16.47 ns / −720.9 ns (8671:
+  −15.88 / −1181.5 ns). Context only under the #1/#40 voltage waiver.
 - **Max slew / max cap**, flow STA (violating pins):
 
   | Corner | Max slew | Max cap |
   |---|---:|---:|
-  | `nom_tt_025C_3v30` | 4 | 1 |
-  | `max_ff_n40C_3v60` | 4 | 2 |
-  | `max_ss_125C_3v00` | 10 | 4 |
+  | `nom_tt_025C_3v30` | 0 | 0 |
+  | `max_ff_n40C_3v60` | 0 | 1 |
+  | `max_ss_125C_3v00` | 7 | 3 |
 
-  Same class as on 5861, but the worst slew is now worse. The worst offenders
-  are still the `reg_bank` SPI read mux feeding `u_spi.miso_shreg`: an
-  `aoi222_1` into `miso_shreg[6]` and a `nor4_1` into `miso_shreg[3]`. Worst
-  slew is −3.48 ns at nom_tt and −11.42 ns at SS, up from −1.06 / −6.13 ns on
-  5861. At SS only, there are also a `nor3_1`/`aoi22_1` pair into
-  `miso_shreg[1]` (−1.04 / −0.50 ns) and an `xor3_1` in the `training_acc`
-  `Zpair_i[*][6]` accumulator cone (−1.29 ns, in the `tacc_accumulate` MCP
-  group). Every violator has fanout 1, so these are long-wire slews. This is
-  Open Risk #82. The read mux is a 2 MHz SPI-domain path with ample setup
-  margin, but the DRV is not waived.
+  TT is clean (8671 had 4 / 1). The worst offender is still the `reg_bank`
+  SPI read mux: an `aoi211_1` on `Zpair_i[5][16]` readback, −0.0035 pF cap
+  at FF and −2.29 ns slew / −0.024 pF at SS. Other SS violators are a
+  `nor4_1` into `u_psram` state logic (−0.78 ns) and a `nor4_1` in the
+  read mux (−0.16 ns). Open Risk #82; not waived.
 
 ## Contents
 
@@ -173,5 +166,5 @@ Risk #53).
 | `render/trouper_top.png` | Layout render |
 
 Regenerable `spef/`, `sdf/`, `odb/`, `mag/`, `mag_gds/`, `klayout_gds/`
-outputs stay with the P&R run on NFS. `gds/` and `def/` are ordinary Git
-blobs, not Git LFS objects.
+outputs stay with the P&R run on NFS. `gds/`, `def/`, `nl/`, `pnl/` and
+`spice/` are Git LFS objects.

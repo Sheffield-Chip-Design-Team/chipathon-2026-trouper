@@ -41,16 +41,16 @@ export DESIGN_ROOT SHARED_DIR="$SHARED" RUN_DIR="$RUN_OUT"
 # --- Group membership -------------------------------------------------------
 # Ordered longest-first within each group so a parallel run finishes sooner and
 # a sequential one surfaces the slow failures early.
-SUITES_CORE="trouper_top replay_data replay_delay reg_bank spi_cdc remod_en \
+SUITES_CORE="trouper_top blind_mode replay_data replay_delay reg_bank spi_cdc remod_en \
 array_sync dbg_probe bringup_src \
 packet_ctrl_fsm spi_slave w_missed warmup_rearm bypass_e2e bypass_antenna \
 noise_trig w_shadow_lock sc_force_lock sc_ant_sel sc_dbg sc_timing_golden sc_sample_count sc_sample_count_top reg_reset_sweep \
 psram_ops psram_en_glitch qspi_owner dbg_write dbg_write_collision \
 dbg_amask_wrap host_only_e2e pad_tieoffs io_cell_controls irq_pins \
-dc_removal comb_remod_transfer remod_backoff remod_sqnr remod_golden remod_flatness remod_stability remod_lora remod_amp_sweep tacc_window_clamp \
+moderate_risks dc_removal comb_remod_transfer remod_backoff remod_sqnr remod_golden remod_flatness remod_stability remod_lora remod_amp_sweep tacc_window_clamp \
 mcp_cfg_hold_settle mcp_decimator_settle mcp_iq_samp_cnt_settle \
 mcp_mrc_settle mcp_pcfsm_settle mcp_psram_bshift_settle mcp_sc_settle \
-mcp_tacc_settle \
+mcp_tacc_settle mcp_blind_operand_settle \
 w_valid_split bypass_backoff noise_window_edge tacc_acc_overflow sc_acc_overflow \
 decimator_golden mrc_golden tacc_golden"
 
@@ -61,9 +61,10 @@ SUITES_CAPTURE="capture_two_packet weight_gen_spi_flow mrc_absent_branch trouper
 # failure IS the confirmation), so these live outside `core`/`all` -- run with
 # SUITE_GROUPS=xfail. When a fix lands and its bench goes green, move that suite
 # into SUITES_CORE (done for #61/#62/#63/#65/#66 on branch rtl/open-risk-fixes).
-# Still open: #64 (pkt_timeout_states) and #67 (dbg_qpi_busy) -- both spec/doc
-# changes, no RTL fix, so their benches stay here as expected-fail markers.
-SUITES_XFAIL="pkt_timeout_states dbg_qpi_busy"
+# Still open: #64 (pkt_timeout_states), #67 (dbg_qpi_busy), and #84
+# (packet_end_capture). The latter includes passing controls as well as the
+# failing write-abort phases; it must remain red until capture is preserved.
+SUITES_XFAIL="pkt_timeout_states dbg_qpi_busy packet_end_capture"
 
 # Padring integration: trouper_top driven THROUGH the real A40_ACV_padring.v +
 # gf180mcu_fd_io cell models (icarus). Its own group so a plain SUITE_GROUPS=core

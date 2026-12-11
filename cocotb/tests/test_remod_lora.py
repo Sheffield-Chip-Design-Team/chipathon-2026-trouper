@@ -43,6 +43,9 @@ the strongest available system-level gate without the receiver hardware.
 
 Production 50% SER crossings (THRESH_DB below) are from the job 5752 dense
 curves; the margin points are derived from them, not re-measured here.
+
+SNR convention: snr_db is full-band at 500 kS/s (white noise over +-250 kHz). LoRa/SX1302 in-channel SNR = snr_db + 3 dB at BW250, + 6 dB at BW125 (2026-12-09 audit, fpga-emul/TODO.md).
+So every SF7 crossing is ~-12 dB in-channel for both BWs; BW125 is not 3 dB better.
 """
 import random
 

@@ -417,10 +417,17 @@ module sc_detector (
                         sym_mag_sc <= eval_mag_acc;
                     end
                     default: begin
-                        // e_slice==0 means energy² < 8192 ADU — threshold
-                        // comparison degenerates to 0; suppress hit to avoid
-                        // false alarms on noise. Threshold is implicitly
-                        // SF-adaptive: A_min ∝ 1/√M, matching LoRa sensitivity.
+                        // e_slice (eval_e_acc[25:13]) == 0 means E_cur*E_del
+                        // < 8192 after the M-rescale; the threshold product
+                        // would be 0, so suppress the hit. The test itself is
+                        // normalised, NOT SF-adaptive: a hit needs
+                        // |C|^2/(E_cur*E_del) >= 2*SC_THR/2^13 (~0.112 at reset,
+                        // per-sample SNR ~0.5) at every SF; a longer symbol
+                        // only sharpens the transition. Because the snapshots
+                        // are rescaled by M, the e_slice guard is a minimum
+                        // INPUT LEVEL (~19 codes rms, -16.5 dBFS, SF-independent)
+                        // below which no hit fires however clean the signal.
+                        // See docs/report sec:sc-lock.
                         eval_hit           <= (eval_e_acc > 28'sd0) &&
                                               (eval_e_acc[25:13] > 13'sd0) &&
                                               ({1'b0, eval_mag_acc[27:1]} >=

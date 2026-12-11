@@ -51,6 +51,7 @@ async def _reset(dut, sf, sample_shift, sc_thr=0x1CC, sc_hits_req=2):
         getattr(dut, s).value = 0
     dut.sf.value = sf
     dut.sample_shift.value = sample_shift
+    dut.filt_en.value = 0
     dut.sc_thr.value = sc_thr
     dut.sc_hits_req.value = sc_hits_req
     dut.rst_n.value = 0
@@ -114,7 +115,7 @@ def _packet(rng, M, snr_db):
     up = np.exp(1j * np.pi * np.arange(M) ** 2 / M)
     fr = np.concatenate([np.zeros(g, complex), np.tile(up, 8),
                          modulate(int(rng.integers(0, M)), M), np.zeros(2 * M, complex)])
-    n0 = 10 ** (-snr_db / 10)
+    n0 = 10 ** (-snr_db / 10)   # full-band at 500 kS/s: in-channel = +3 dB (BW250) / +6 dB (BW125)
     rx = fr + np.sqrt(n0 / 2) * (rng.standard_normal(len(fr)) + 1j * rng.standard_normal(len(fr)))
     sc = 40 / np.sqrt(1 + n0)
     return (np.clip(np.round(rx.real * sc), -128, 127)

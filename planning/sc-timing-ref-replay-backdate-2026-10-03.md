@@ -45,6 +45,8 @@ At low SNR, missed hits move lock to a later run of hits, so the offset grows.
 | 0 dB | 59% | 1.07 | 0.53 | 0.02 | 4.1 |
 | −5 dB | 25% | 1.53 | 0.80 | 0.12 | 5.0 |
 
+*SNR here is full-band per-sample SNR at 500 kS/s (inferred: it matches `sc_timing_golden` and explains why BW125 and BW250 match at the same label). In-channel (LoRa/SX1302) SNR is +6 dB at BW125, so −5 dB ≈ +1 dB in-channel. 2026-12-09 audit, `fpga-emul/TODO.md`.*
+
   BW250 gives the same figures within Monte-Carlo noise. No lock was ever early.
 
 ## 3. Impact

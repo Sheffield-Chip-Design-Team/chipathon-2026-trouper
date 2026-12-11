@@ -32,7 +32,7 @@ branch `pnr/drv-ss-signoff-sdc-v31` after the BRINGUP_SRC merge (`ada0eaa`).
 | 5540 | core cocotb regression | **CLEAN**, 47 suites / 240 tests / 0 failures | — | — | — |
 | 5541 | canonical + v31(+bringup_ctrl/ampl) + BRINGUP_SRC | clean | −14.489 | −822.7 | 3/1 |
 | 5542 | RCX min_ff + BRINGUP_SRC | **FAILED — config bug** (missing `bringup_src.v` in `VERILOG_FILES`), fixed | — | — | — |
-| 5543 | full formal suite | psram_buf_ctrl/packet_ctrl_fsm/bringup_src **PASS**; spi_slave **FAIL** (pre-existing, confirmed identical to Open Risk #61's job-5438 signature) | — | — | — |
+| 5543 | full formal suite | psram_buf_ctrl/packet_ctrl_fsm/bringup_src **PASS**; spi_slave **FAIL** (pre-existing, confirmed identical to Open Risk #91's (formerly the second #61) job-5438 signature) | — | — | — |
 | 5544 | RCX min_ff + v31(+bringup) + BRINGUP_SRC, fixed | clean | −14.489 | −822.7 | 3/1 (max_ff **0/0**) |
 | 5545 | DRV pin-scope probe v1 (`set_max_transition`+`set_max_capacitance` on `get_pins`) | **FAILED — tool limitation**: `set_max_capacitance` rejects Pin objects | — | — | — |
 | 5546 | `SYNTH_STRATEGY: DELAY 4` | **FAILED — GRT-0116 congestion** post-synth | — | — | — |

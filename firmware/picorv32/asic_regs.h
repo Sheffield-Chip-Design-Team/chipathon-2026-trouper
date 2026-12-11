@@ -79,7 +79,7 @@ enum {
     REG_PACKET_STATUS    = 0x1C,   /* [0]ACTIVE [3:1]PHASE [4]TRAINING_DONE [5]W_PENDING [6]W_VALID [7]W_MISSED */
     REG_WGT_CTRL         = 0x1E,   /* [0]W_COMMIT(W1P) [1]W_VALID [2]W_PENDING [3]W_MISSED [4]W_COMMIT_LATE [5]W_WR_REJECTED */
     REG_TACC_NOISE_TRIG  = 0x1F,   /* [0] W1P arm noise accumulation */
-    REG_TACC_WINDOW_SYMS = 0x27,   /* [3:0] window in symbols, <8 clamps to 8 (gated) */
+    REG_TACC_WINDOW_SYMS = 0x27,   /* [3:0] window in symbols, <8 clamps to 8; [4]BLIND_EN [5]TACC_FILT (gated) */
     REG_TRAINING_STATUS  = 0x20,   /* [0]TRAINING_DONE [1]TRAINING_ARMED */
     REG_N_ACC_HI         = 0x21,   /* samples [17:16] (bits[1:0]) */
     REG_N_ACC_MID        = 0x22,   /* samples [15:8] */
@@ -188,6 +188,29 @@ static inline void asic_cfg_clear_rejected(void)
 {
     uint8_t hold = (uint8_t)(reg_read8(REG_RX_HOLD) & RX_HOLD_BIT);
     reg_write8(REG_RX_HOLD, (uint8_t)(hold | RX_HOLD_CFG_WR_REJECTED));
+}
+
+/* PKT_TIMEOUT_SYMS per SF/BW (Open Risks #14).  The packet ends T symbols
+ * after timing_ref and the replay trails the input by ~9*M + 1516 samples, so
+ * the SX1302 only gets the whole packet if
+ *     preamble + 4.25 + payload_syms + 9 + 1516/M  <=  T.
+ * The reset value 80 truncates SF7 payloads above ~26 B.  These values cover
+ * the LoRaWAN EU868 max PHY payload (+~3 sym margin; preamble 8, CR 4/5,
+ * explicit header, CRC) except where the 8-bit field caps at 255: SF7 <= 148 B
+ * (BW250) / 152 B (BW125), SF8 <= 174 B.  Larger T also lengthens the
+ * post-packet window in which no new packet can lock, so use a smaller value
+ * if the deployment's payloads are known to be short.
+ * Bench-checked 2026-12-08 (fpga-emul/tools/synth_sweep.py, SF7/BW250):
+ * T=80 keeps 26 B / cuts 30 B, T=255 keeps 148 B / cuts 160 B.
+ * Write inside the asic_cfg_begin()/asic_cfg_commit() bracket with SF_CFG. */
+static inline uint8_t asic_pkt_timeout_syms(uint8_t sf, uint8_t bw_sel_125)
+{
+    /*                       SF7  SF8  SF9  SF10 SF11 SF12 */
+    static const uint8_t t125[6] = {255, 255, 180, 100, 110, 100};
+    static const uint8_t t250[6] = {255, 255, 255, 255, 250, 235};
+    if (sf < 7u || sf > 12u)
+        return 255u;
+    return bw_sel_125 ? t125[sf - 7u] : t250[sf - 7u];
 }
 
 /* Big-endian 16-bit at [hi, hi+1] */

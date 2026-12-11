@@ -76,6 +76,7 @@ module reg_bank (
     output reg [3:0]   sf_cfg,          // SF_CFG[3:0], direct-coded 7–12
     output reg         bw_sel,        // BW_CFG[0]: 0=250 kHz (sample_shift=1), 1=125 kHz (sample_shift=2)
     output reg [1:0]   sc_ant_sel,    // SC_ANT_SEL[1:0]: SC correlator source antenna (0-3)
+    output reg         sc_filt,       // SC_ANT_SEL[2]: SC_FILT channel prefilter (EXPLORATORY)
     // ARRAY_SYNC_CTRL[0] (0x18): arm the multi-ASIC acquisition-sync link.
     // Resets to 0 -- the shared ARRAY_ACQ_N pin does nothing until firmware
     // opts in, so a single-chip board cannot be started by noise on an unused
@@ -135,6 +136,8 @@ module reg_bank (
     // Training accumulator
     output reg         noise_trig,     // 0x1F[0]: W1P — firmware-triggered noise measurement
     output reg [3:0]   tacc_window_syms, // 0x27[3:0]: accumulation endpoint in symbols from timing_ref
+    output reg         blind_en,         // 0x27[4]: BLIND_EN  continuous blind block combining
+    output reg         tacc_filt,        // 0x27[5]: TACC_FILT covariance-path accumulate-and-dump
     // Same-packet replay margin: samples to wait after training_done before the
     // PSRAM delay-line replay starts (bounds host response only; SF-independent)
     output reg [15:0]  replay_delay_samples, // 0x77 LO / 0x78 HI
@@ -236,8 +239,10 @@ module reg_bank (
             sf_cfg           <= 4'h7;
             bw_sel           <= 1'b0;
             sc_ant_sel       <= 2'd0;
+            sc_filt          <= 1'b0;
             array_sync_en    <= 1'b0;
-            sc_thr           <= 16'h01CC;   // 0x7333 ÷ 64; sc_thr[11:0] used (12-bit positive)
+            sc_thr           <= 16'h0100;   // 256: <= ~1 false lock/day in every SF/BW/SC_FILT mode
+                                            // (planning/sc-prefilter-study-2026-12-09.md); was 0x01CC
             sc_hits_req      <= 2'h2;
             pkt_timeout_syms <= 8'h50;
             w_commit_pulse   <= 1'b0;
@@ -258,6 +263,8 @@ module reg_bank (
             bringup_ampl     <= 8'h00;
             noise_trig       <= 1'b0;
             tacc_window_syms <= 4'd8;
+            blind_en         <= 1'b0;
+            tacc_filt        <= 1'b0;
             replay_delay_samples <= 16'd1500; // ≈3 ms: measured Grouper rv32emc
             replay_backdate_syms <= 2'd1;     // covers the high-SNR late offset (<= ~1.9 sym)
                                               // 8-it compute (~1140) + readout/IRQ
@@ -300,7 +307,10 @@ module reg_bank (
             if ((we && !cfg_wr_ok && cfg_locked_addr) ||
                 (we && (addr == 8'h04) && packet_active) ||
                 (we && (addr == 8'h06) && packet_active) ||
-                (we && (addr == 8'h19) && packet_active))
+                (we && (addr == 8'h19) && packet_active) ||
+                // Packet-gated PSRAM/replay timing (Open Risks #77/#89).
+                (we && (addr == 8'h77 || addr == 8'h78 || addr == 8'h7A ||
+                        addr == 8'h7B) && packet_active))
                 cfg_wr_rejected <= 1'b1;
             else if (we && addr == 8'h1A && wdata[1])
                 cfg_wr_rejected <= 1'b0;
@@ -370,12 +380,18 @@ module reg_bank (
                     // setting.  Same cfg_wr_ok gate it carried as BW_CFG[2:1] —
                     // psram_buf_ctrl's delay-line addressing must not change
                     // mid-packet.
-                    8'h1B: if (cfg_wr_ok) sc_ant_sel <= wdata[1:0];
+                    8'h1B: if (cfg_wr_ok) begin
+                               sc_ant_sel <= wdata[1:0];
+                               sc_filt    <= wdata[2];
+                           end
                     // --- Packet / weight / training control ---
                     8'h1E: w_commit_pulse   <= wdata[0];
                     8'h1F: noise_trig       <= wdata[0]; // bit[1] W1C handled above
-                    8'h27: if (cfg_wr_ok)
+                    8'h27: if (cfg_wr_ok) begin
                                tacc_window_syms <= (wdata[3:0] < 4'd8) ? 4'd8 : wdata[3:0];
+                               blind_en         <= wdata[4];
+                               tacc_filt        <= wdata[5];
+                           end
                     // --- W shadow bank 0x30–0x3F: indexed write below (outside
                     //     the case) so the W_valid lock is one shared enable term ---
                     // --- PSRAM / debug window ---
@@ -396,11 +412,15 @@ module reg_bank (
                            end
                     8'h77: if (!packet_active) replay_delay_samples[7:0]  <= wdata; // blocked during active packet
                     8'h78: if (!packet_active) replay_delay_samples[15:8] <= wdata; // blocked during active packet
-                    8'h7A: psram_rd_trim <= wdata[3:0]; // not packet-gated: bring-up trim, not RF timing
+                    // Packet-gated (Open Risks #77): replay burst is 58+trim clocks of a
+                    // 64-clock sample, so a mid-packet change (or trim >= 7) overruns
+                    // every replay sample.  Not clamped: larger values stay usable for
+                    // capture-only/debug-read bring-up.
+                    8'h7A: if (!packet_active) psram_rd_trim <= wdata[3:0];
                     8'h7B: if (!packet_active) replay_backdate_syms <= wdata[1:0]; // blocked during active packet
                     default: ;
                 endcase
-                if (addr[7:4] == 4'h3 && !w_valid_rb)
+                if (addr[7:4] == 4'h3 && (!w_valid_rb || blind_en))
                     w_shadow_r[addr[3:0]] <= wdata;
             end
         end
@@ -448,7 +468,7 @@ module reg_bank (
             8'h0F: rdata_next = {2'h0, remod_backoff_shift, 1'b0, comb_post_gain_shift};
             8'h19: rdata_next = 8'h00;                              // SC_FORCE_LOCK (WO)
             8'h1A: rdata_next = {6'h0, cfg_wr_rejected, rx_hold};   // RX_HOLD / CFG_WR_REJECTED
-            8'h1B: rdata_next = {6'h0, sc_ant_sel};                 // SC_ANT_SEL
+            8'h1B: rdata_next = {5'h0, sc_filt, sc_ant_sel};        // SC_ANT_SEL / SC_FILT
             // --- Packet / weight / training control ---
             8'h1C: rdata_next = {w_missed_rb, w_valid_rb, w_pending_rb,
                             training_done_rb, packet_phase, packet_active};
@@ -463,7 +483,7 @@ module reg_bank (
             8'h24: rdata_next = sc_stat[15:8];
             8'h25: rdata_next = sc_stat[7:0];
             8'h26: rdata_next = {4'h0, sc_lock_dbg, sc_hit_count_dbg, sc_hit_dbg};
-            8'h27: rdata_next = {4'h0, tacc_window_syms};
+            8'h27: rdata_next = {2'h0, tacc_filt, blind_en, tacc_window_syms};
             8'h28: rdata_next = sc_first_hit_dbg[31:24];
             8'h29: rdata_next = sc_first_hit_dbg[23:16];
             8'h2A: rdata_next = sc_first_hit_dbg[15:8];

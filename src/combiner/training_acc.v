@@ -35,6 +35,22 @@
 // (updating every sample) during the training window. Firmware must wait for
 // training_done before reading — enforced by the training_done IRQ in reg_bank.
 //
+// Blind block mode (blk_mode=1, BLIND_CTRL 0x27[4]): sc_lock and noise_trig are
+// ignored; the accumulator runs a free-running grid of (W+1)-symbol periods
+// (W = tacc_window_eff): accumulate W symbols, assert training_done (IRQ), then
+// a 1-symbol gap in which the host reads Z before the next period re-zeroes it.
+// training_done_pkt never fires, so the packet FSM stays idle.  No snapshot
+// registers: the gap is the price (W=8: 8/9 duty, ~0.5 dB estimation loss).
+//
+// Covariance channel filter (filt_en=1, 0x27[5]): per-branch accumulate-and-dump
+// over D = 2^sample_shift samples (D=2 at BW250, 4 at BW125), i.e. a boxcar
+// low-pass to ~+-BW/2 decimated to ~BW; the TDM runs once per dump on the
+// rounded group mean.  A common linear filter leaves the spatial covariance
+// unchanged; it only removes out-of-band noise (sim/sims/blind_combine.py
+// --cov-filter box).  The raw_*_r operand latches double as the group sums
+// (10-bit), so the filter costs 16 flops + operand shift muxes.  n_acc counts
+// dumps.  Zdiag noise semantics change with filt_en (sigma^2/D per dump).
+//
 // Accumulators: 32-bit signed.
 // GF180MCU, 3.3V, 32 MHz IQ_CLK domain (single clock net; activity is gated
 // by iq_valid, one 16-step paced burst per 64-clock sample period).
@@ -51,6 +67,8 @@ module training_acc (
     input  wire [1:0]  sample_shift,
     input  wire [3:0]  tacc_window_syms,
     input  wire        noise_trig,           // W1P from reg_bank: start noise-mode measurement
+    input  wire        blk_mode,             // 0x27[4] BLIND_EN: free-running block grid
+    input  wire        filt_en,              // 0x27[5] TACC_FILT: accumulate-and-dump prefilter
     // Individual Z_kl pairs (for firmware eigenvector path)
     output reg  signed [31:0] Zpair_i0, Zpair_q0,   // Z_01
     output reg  signed [31:0] Zpair_i1, Zpair_q1,   // Z_02
@@ -72,7 +90,14 @@ module training_acc (
 );
 
     reg [31:0] sample_count;
-    reg [31:0] acc_start, acc_end;
+    // Window kept as start + 18-bit length (Open Risks #87): the modular
+    // offset makes the test wrap-safe at the 2^32 sample-counter wrap, and the
+    // length (window << (sf+ss)) - 1 <= 15*2^14 - 1 needs no 32-bit adder.
+    reg [31:0] acc_start;
+    reg [17:0] acc_len;
+    wire [31:0] acc_rel   = sample_count - acc_start;
+    wire        in_window = (acc_rel[31:18] == 14'd0) && (acc_rel[17:0] <= acc_len);
+    wire        at_end    = (acc_rel[31:18] == 14'd0) && (acc_rel[17:0] == acc_len);
     reg        armed;
 
     assign training_armed = armed;
@@ -105,6 +130,17 @@ module training_acc (
     // never fires (packet lost to PKT_TIMEOUT). The clamp keeps direct-drive
     // integrations (unit TBs, FPGA wrapper, formal) out of that dead zone.
     wire [3:0] tacc_window_eff = (tacc_window_syms < 4'd8) ? 4'd8 : tacc_window_syms;
+
+    // Blind block grid: low 18 bits of the next period start (window <= 15 x
+    // 2^14 < 2^18 samples, so the low-bit match after completion is unique).
+    reg  [17:0] blk_next;
+    wire        blk_rearm = blk_mode && (!armed ||
+                            (training_done && sample_count[17:0] == blk_next));
+    // Boxcar prefilter phase (0 .. D-1), D = 2^sample_shift.
+    reg  [1:0]  box_ph;
+    wire [1:0]  box_last = (sample_shift == 2'd2) ? 2'd3 :
+                           (sample_shift == 2'd1) ? 2'd1 : 2'd0;
+    wire        filt_on  = filt_en && (sample_shift != 2'd0);
 
     // TDM counters: pair (0–9) and sub-step.
     // DUAL-MULTIPLIER: two products per step halves the walk to 16 steps
@@ -148,10 +184,41 @@ module training_acc (
     end
 
 
-    // Latched branch samples (captured at iq_valid trigger)
-    reg signed [7:0] raw_i0_r, raw_i1_r, raw_i2_r, raw_i3_r;
-    reg signed [7:0] raw_q0_r, raw_q1_r, raw_q2_r, raw_q3_r;
+    // Latched branch samples (captured at iq_valid trigger).  10-bit: with
+    // filt_on they hold the boxcar group sum (|sum| <= 4*128+2 < 2^9).
+    reg signed [9:0] raw_i0_s, raw_i1_s, raw_i2_s, raw_i3_s;
+    reg signed [9:0] raw_q0_s, raw_q1_s, raw_q2_s, raw_q3_s;
     reg              last_samp;
+    // Operand view: the plain sample, or the group sum >>> sample_shift.
+    function signed [7:0] opnd;
+        input signed [9:0] v;
+        input              f;
+        input        [1:0] ss;
+        begin
+            if (!f)              opnd = v[7:0];
+            else if (ss == 2'd2) opnd = v[9:2];
+            else                 opnd = v[8:1];
+        end
+    endfunction
+    wire signed [7:0] raw_i0_r = opnd(raw_i0_s, filt_on, sample_shift);
+    wire signed [7:0] raw_i1_r = opnd(raw_i1_s, filt_on, sample_shift);
+    wire signed [7:0] raw_i2_r = opnd(raw_i2_s, filt_on, sample_shift);
+    wire signed [7:0] raw_i3_r = opnd(raw_i3_s, filt_on, sample_shift);
+    wire signed [7:0] raw_q0_r = opnd(raw_q0_s, filt_on, sample_shift);
+    wire signed [7:0] raw_q1_r = opnd(raw_q1_s, filt_on, sample_shift);
+    wire signed [7:0] raw_q2_r = opnd(raw_q2_s, filt_on, sample_shift);
+    wire signed [7:0] raw_q3_r = opnd(raw_q3_s, filt_on, sample_shift);
+    // Group start loads sample + rounding half-LSB; later samples add.
+    wire signed [9:0] box_rnd  = (sample_shift == 2'd2) ? 10'sd2 : 10'sd1;
+    function signed [9:0] boxacc;
+        input signed [9:0] acc;
+        input signed [7:0] x;
+        input              first;
+        input signed [9:0] rnd;
+        begin
+            boxacc = (first ? rnd : acc) + {{2{x[7]}}, x};
+        end
+    endfunction
 
     // Combinational operand selection → single-cycle registered product.
     // Using wires (not registers) for op_a/op_b eliminates the extra pipeline
@@ -265,7 +332,7 @@ module training_acc (
             acc_epoch     <= 2'd0;
             n_acc         <= 18'd0;
             acc_start     <= 32'd0;
-            acc_end       <= 32'd0;
+            acc_len       <= 18'd0;
             tdm_pair      <= 4'd0;
             tdm_sub       <= 2'd0;
             tdm_active    <= 1'b0;
@@ -274,10 +341,12 @@ module training_acc (
             acc_sub       <= 2'd0;
             acc_active    <= 1'b0;
             last_samp     <= 1'b0;
-            raw_i0_r <= 8'sd0; raw_i1_r <= 8'sd0;
-            raw_i2_r <= 8'sd0; raw_i3_r <= 8'sd0;
-            raw_q0_r <= 8'sd0; raw_q1_r <= 8'sd0;
-            raw_q2_r <= 8'sd0; raw_q3_r <= 8'sd0;
+            blk_next      <= 18'd0;
+            box_ph        <= 2'd0;
+            raw_i0_s <= 10'sd0; raw_i1_s <= 10'sd0;
+            raw_i2_s <= 10'sd0; raw_i3_s <= 10'sd0;
+            raw_q0_s <= 10'sd0; raw_q1_s <= 10'sd0;
+            raw_q2_s <= 10'sd0; raw_q3_s <= 10'sd0;
             // B2: Zpair_*/Zdiag_* are intentionally NOT reset here. They are
             // zeroed at arm time below (every training window) and never read
             // before that zeroing, so the reset was dead area — proven by
@@ -292,7 +361,7 @@ module training_acc (
             noise_abort  <= 1'b0;   // 1-cycle pulse
 
             // Disarm when sc_lock deasserts (suppressed in noise mode)
-            if (!sc_lock && !noise_mode_r) begin
+            if (!sc_lock && !noise_mode_r && !blk_mode) begin
                 armed      <= 1'b0;
                 tdm_active <= 1'b0;
                 tdm_pair   <= 4'd0;
@@ -306,7 +375,7 @@ module training_acc (
             // The cancelled noise window asserts neither training_done nor
             // training_done_pkt, so the packet FSM never sees a noise completion
             // aliased as packet-training completion.
-            if (armed && noise_mode_r && sc_lock_rise) begin
+            if (armed && noise_mode_r && sc_lock_rise && !blk_mode) begin
                 armed         <= 1'b0;
                 noise_mode_r  <= 1'b0;
                 noise_abort   <= 1'b1;
@@ -315,15 +384,17 @@ module training_acc (
             // Arm on sc_lock rising edge (normal) or noise_trig rising edge (noise mode).
             // Zero output registers here — they serve as both working accumulators and
             // final outputs during the training window.
-            else if ((sc_lock && !armed) || (noise_trig_rise && !armed)) begin
+            else if (blk_mode ? blk_rearm
+                              : ((sc_lock && !armed) || (noise_trig_rise && !armed))) begin
                 armed         <= 1'b1;
-                noise_mode_r  <= ~sc_lock;
+                noise_mode_r  <= ~sc_lock && !blk_mode;
                 win_epoch     <= win_epoch + 2'd1;   // fresh window epoch
                 training_done <= 1'b0;
                 training_done_pkt <= 1'b0;
-                acc_start     <= sc_lock ? timing_ref : sample_count;
-                acc_end       <= sc_lock ? timing_ref + ({28'd0, tacc_window_eff} << (sf + sample_shift)) - 32'd1
-                                         : sample_count + ({28'd0, tacc_window_eff} << (sf + sample_shift)) - 32'd1;
+                box_ph        <= 2'd0;
+                acc_start     <= (sc_lock && !blk_mode) ? timing_ref : sample_count;
+                acc_len       <= ({14'd0, tacc_window_eff} << (sf + sample_shift)) - 18'd1;
+                blk_next      <= sample_count[17:0] + ({13'd0, {1'b0, tacc_window_eff} + 5'd1} << (sf + sample_shift));
                 Zpair_i0 <= 32'sd0; Zpair_q0 <= 32'sd0;
                 Zpair_i1 <= 32'sd0; Zpair_q1 <= 32'sd0;
                 Zpair_i2 <= 32'sd0; Zpair_q2 <= 32'sd0;
@@ -343,19 +414,32 @@ module training_acc (
                 tdm_wait <= 2'd0;
 
             // Trigger TDM on iq_valid within window when idle.
-            if (armed && (sc_lock || noise_mode_r) && iq_valid && !tdm_active &&
-                    sample_count >= acc_start && sample_count <= acc_end &&
+            if (armed && (sc_lock || noise_mode_r || blk_mode) && iq_valid && !tdm_active &&
+                    // Modular window test (Open Risks #87): wrap-safe across the
+                    // 2^32 sample-counter wrap (~2.4 h), like pcfsm/psram/sc.
+                    in_window &&
                     !training_done) begin
-                raw_i0_r <= raw_i0; raw_q0_r <= raw_q0;
-                raw_i1_r <= raw_i1; raw_q1_r <= raw_q1;
-                raw_i2_r <= raw_i2; raw_q2_r <= raw_q2;
-                raw_i3_r <= raw_i3; raw_q3_r <= raw_q3;
-                last_samp  <= (sample_count == acc_end);
-                n_acc <= n_acc + 18'd1;
-                tdm_pair   <= 4'd0;
-                tdm_sub    <= 2'd0;
-                tdm_active <= 1'b1;
-                tdm_epoch  <= win_epoch;   // Open Risk #68: tag this item's window
+                // Unfiltered: every sample is its own group (box_ph stays 0,
+                // first=1, rnd ignored via filt_on=0 -> load x).
+                raw_i0_s <= boxacc(raw_i0_s, raw_i0, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_i1_s <= boxacc(raw_i1_s, raw_i1, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_i2_s <= boxacc(raw_i2_s, raw_i2, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_i3_s <= boxacc(raw_i3_s, raw_i3, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_q0_s <= boxacc(raw_q0_s, raw_q0, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_q1_s <= boxacc(raw_q1_s, raw_q1, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_q2_s <= boxacc(raw_q2_s, raw_q2, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                raw_q3_s <= boxacc(raw_q3_s, raw_q3, box_ph == 2'd0, filt_on ? box_rnd : 10'sd0);
+                if (!filt_on || box_ph == box_last || at_end) begin
+                    // Dump: run the TDM on this sample / group.
+                    box_ph     <= 2'd0;
+                    last_samp  <= at_end;
+                    n_acc <= n_acc + 18'd1;
+                    tdm_pair   <= 4'd0;
+                    tdm_sub    <= 2'd0;
+                    tdm_active <= 1'b1;
+                    tdm_epoch  <= win_epoch;   // Open Risk #68: tag this item's window
+                end else
+                    box_ph <= box_ph + 2'd1;
             end else if (active_cycle && tdm_active) begin
                 if (tdm_pair >= 4'd6) begin
                     // Diagonal pairs: 1 sub-step (dual-mult does I²+Q² at once)
@@ -422,7 +506,7 @@ module training_acc (
                         // packet FSM / w_pending consume. A noise-window
                         // completion asserts training_done (for the reg_bank
                         // status bit / IRQ, per TRPR-TAC-007) but NOT this.
-                        if (!noise_mode_r)
+                        if (!noise_mode_r && !blk_mode)
                             training_done_pkt <= 1'b1;
                         if (noise_mode_r) begin
                             noise_mode_r <= 1'b0;

@@ -287,7 +287,8 @@ async def test_psram_dbg_ctrl_field(dut):
 
 
 # ---------------------------------------------------------------------------
-# TACC_WINDOW_SYMS (0x27) -- clamp floor at 8, reserved bits[7:4]
+# TACC_WINDOW_SYMS (0x27) -- clamp floor at 8, BLIND_EN [4], TACC_FILT [5],
+# reserved bits[7:6]
 # ---------------------------------------------------------------------------
 
 @cocotb.test()
@@ -298,13 +299,13 @@ async def test_tacc_window_syms_field(dut):
     for p in (0x00, 0x07, 0x08, 0x09, 0x0F, 0xF0, 0xFF):
         await write_reg(dut, 0x27, p)
         val = p & 0xF
-        expected = val if val >= 8 else 8
+        expected = (p & 0x30) | (val if val >= 8 else 8)
         got = await peek(dut, 0x27)
         assert got == expected, (
             f"TACC_WINDOW_SYMS: wrote 0x{p:02X} expected 0x{expected:02X} got 0x{got:02X}"
         )
-        assert int(dut.tacc_window_syms.value) == expected, (
-            f"tacc_window_syms output: wrote 0x{p:02X} expected {expected} "
+        assert int(dut.tacc_window_syms.value) == expected & 0xF, (
+            f"tacc_window_syms output: wrote 0x{p:02X} expected {expected & 0xF} "
             f"got {int(dut.tacc_window_syms.value)}"
         )
 
@@ -469,7 +470,7 @@ async def test_exhaustive_address_permission_mask_sweep(dut):
         # cocotb/tests/test_reg_bank_rx_hold.py (row #8/#43 interlock, not
         # this row).
         0x1A: ('RW', 0x01),
-        0x1B: ('RW', 0x03),  # SC_ANT_SEL: [1:0]; [7:2] reserved
+        0x1B: ('RW', 0x07),  # SC_ANT_SEL: [1:0]; SC_FILT [2]; [7:3] reserved
         0x1C: ('RO', 0xFF),  # PACKET_STATUS (all RO)
         0x1D: ('RO', 0xF3),  # ACTIVE_STATUS: [7:4]=ANTENNA_EN, [1:0]=MODE; [3:2] reserved
         0x1E: ('RW', 0x3F),  # WGT_CTRL: [0]=W_COMMIT(W1P), [1:5]=RO, [7:6] reserved
@@ -482,7 +483,7 @@ async def test_exhaustive_address_permission_mask_sweep(dut):
         0x24: ('RO', 0xFF),  # SC_STAT_HI
         0x25: ('RO', 0xFF),  # SC_STAT_LO
         0x26: ('RO', 0x0F),  # SC_DBG_FLAGS [3:0]; [7:4] reserved
-        0x27: ('RW', 0x0F),  # TACC_WINDOW_SYMS [3:0]; [7:4] reserved
+        0x27: ('RW', 0x3F),  # TACC_WINDOW_SYMS [3:0], BLIND_EN [4], TACC_FILT [5]; [7:6] reserved
         0x28: ('RO', 0xFF),  # SC_FIRST_HIT[31:24]
         0x29: ('RO', 0xFF),  # SC_FIRST_HIT[23:16]
         0x2A: ('RO', 0xFF),  # SC_FIRST_HIT[15:8]
@@ -552,11 +553,12 @@ async def test_exhaustive_address_permission_mask_sweep(dut):
                 await write_reg(dut, addr, pattern)
                 got = await peek(dut, addr)
                 field = pattern & 0x0F
-                expected = field if field >= 8 else 8
+                expected = (pattern & 0x30) | (field if field >= 8 else 8)
                 assert got == expected, (
                     f"0x{addr:02X} (TACC_WINDOW_SYMS): wrote 0x{pattern:02X} "
                     f"expected read 0x{expected:02X} (clamped to >=8) got 0x{got:02X}"
                 )
+            await write_reg(dut, addr, 0x08)   # BLIND_EN/TACC_FILT back off
             continue
 
         # PSRAM_DBG_CTRL (0x75): bit[0] (RD_TRIG) is W1P and its read-decode

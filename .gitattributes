@@ -1,2 +1,7 @@
 verilog/gl/*.v filter=lfs diff=lfs merge=lfs -text
 /gds/*.gds filter=lfs diff=lfs merge=lfs -text
+final/gds/*.gds filter=lfs diff=lfs merge=lfs -text
+final/def/*.def filter=lfs diff=lfs merge=lfs -text
+final/pnl/*.v filter=lfs diff=lfs merge=lfs -text
+final/nl/*.v filter=lfs diff=lfs merge=lfs -text
+final/spice/*.spice filter=lfs diff=lfs merge=lfs -text

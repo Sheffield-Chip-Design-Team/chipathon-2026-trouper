@@ -1,0 +1,38 @@
+== same SF7, wanted SNR -6 dB, interferer 0 dB (wanted=stronger, interf=weaker)
+   -6 wanted    0.244  0.392  0.019  0.005
+      interf    0.195  0.256  0.003  0.003
+== same SF7, wanted SNR -6 dB, interferer -3 dB (wanted=stronger, interf=weaker)
+   -6 wanted    0.097  0.295  0.002  0.002
+      interf    0.388  0.412  0.030  0.005
+== same SF7, wanted SNR -6 dB, interferer -6 dB (wanted=stronger, interf=weaker)
+   -6 wanted    0.011  0.258  0.000  0.000
+      interf    0.686  0.573  0.133  0.027
+== same SF7, wanted SNR -6 dB, interferer -10 dB (wanted=stronger, interf=weaker)
+   -6 wanted    0.000  0.241  0.000  0.000
+      interf    0.873  0.823  0.392  0.223
+== same SF7, wanted SNR -10 dB, interferer 0 dB (wanted=stronger, interf=weaker)
+  -10 wanted    0.277  0.467  0.023  0.016
+      interf    0.223  0.356  0.008  0.005
+== same SF7, wanted SNR -10 dB, interferer -3 dB (wanted=stronger, interf=weaker)
+  -10 wanted    0.106  0.425  0.006  0.003
+      interf    0.444  0.552  0.062  0.034
+== same SF7, wanted SNR -10 dB, interferer -6 dB (wanted=stronger, interf=weaker)
+  -10 wanted    0.033  0.409  0.002  0.002
+      interf    0.741  0.777  0.244  0.175
+== same SF7, wanted SNR -10 dB, interferer -10 dB (wanted=stronger, interf=weaker)
+  -10 wanted    0.014  0.400  0.000  0.000
+      interf    0.914  0.903  0.603  0.552
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer -10 dB
+   -6 wanted    0.000  0.228  0.000  0.000
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer -6 dB
+   -6 wanted    0.008  0.228  0.000  0.000
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer -3 dB
+   -6 wanted    0.048  0.241  0.000  0.000
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer 0 dB
+   -6 wanted    0.119  0.252  0.000  0.000
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer 3 dB
+   -6 wanted    0.231  0.281  0.000  0.000
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer 6 dB
+   -6 wanted    0.384  0.327  0.002  0.000
+== SF8 interferer on SF7, wanted SNR -6 dB, interferer 10 dB
+   -6 wanted    0.631  0.405  0.020  0.000
