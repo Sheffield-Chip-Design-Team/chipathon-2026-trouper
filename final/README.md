@@ -40,8 +40,8 @@ Two earlier keepout attempts failed and are recorded so they are not retried:
   around **any** obstruction regardless of the flag — ring still cut.
 
 **M2/M3-only** (unchanged since job 5682) evicts signal M3/via2 from the
-bridge zones while leaving M4/M5 free for the core ring. **Last re-verified on job
-8671's routed DEF** (not yet repeated on 9813): VDD M5 north ring one continuous segment
+bridge zones while leaving M4/M5 free for the core ring. **Re-verified on job
+9813's routed DEF** (see Extended checks): VDD M5 north ring one continuous segment
 `x[8.12, 1666.84]`, VSS M4 west ring one segment `y[1.68, 1107.68]`, and
 **zero signal M2–M5 wires in either bridge zone**. As a negative control, the
 same parser run on a mid-die box of the same size finds signal M2/M3/M4 wires.
@@ -115,12 +115,24 @@ stability — all pass at both corners.
 voltage problem (#1/#40), context only. The worst SS path is still in
 `u_remod`: `u_remod.term_step[2]` → `u_remod.interp_i[4]`.
 
-## Extended checks (not re-run on 9813)
+## Extended checks (re-run on job 9813)
 
-The bridged-GDS LVS, A40 tile seam trace, standalone `min_ff` hold STA and
-SS-at-4.5 V check were last run on job 8671 (jobs 9494–9498) and are owed on
-9813. The max_ff GLS above partly covers the fast corner. Assembled-die
-device LVS of the full tile is integrator scope (Open Risk #53).
+Same recipes as the 8671 runs (jobs 9494–9498), adapted only for paths, all
+on `chipathon26`:
+
+| Check | Job | Result |
+|---|---|---|
+| **Bridged-GDS LVS**: Magic extraction from the bridged GDS (md5 `5e92a3db…`), std cells LEF-abstracted, netgen `-blackbox` vs `pnl/trouper_top.pnl.v` | 9839 | **Circuits match uniquely**, 41688 devices / 41692 nets on both sides |
+| …negative control: same recipe on a copy with an M1 VDD↔VSS short injected at x=800 µm, y[500,545] | 9840 | Fails as it must: "Ports VSS and VDD are electrically shorted", "Netlists do not match" |
+| **A40 tile seam trace**: swap the bridged A40 into `SSCS_2026_01` (snapshot `2026-09-07T1200Z`), XOR, then KLayout connectivity trace | 9841 | XOR: 0 polygons changed outside the A40 halo on any layer (cont…m5). Trace: all 12 checks pass, verdict PASS. Core VDD/VSS reach chip `A40_VDD`/shared VSS, VDD ≠ VSS, all 12 bridge stacks on-net, 25 signal pads checked with no rail short |
+| **Standalone `min_ff` hold STA**: `ff_n40C_3v60` liberty + min-RC SPEF + ODB, plus host-SPI GLS at that SDF (`MINIMUM`) | 9842 | Hold worst slack **+0.11 ns**, TNS 0 (8671: +0.12 ns). GLS at min_ff: PASS, 16/16 (same renamed-instance copy as job 9822; the 130 SDF "could not find net" warnings match 8671's run exactly) |
+| **SS at the raised rail**: `honest_sta.tcl` with max SPEF + signoff SDC v33 | 9844 | `ss_125C_3v00` control: WNS −16.43 ns / TNS −706.7 ns. **`ss_125C_4v50`: WNS +1.01 ns, TNS 0**, hold +0.89 ns (8671: +1.30 ns) |
+| **Bridge keepout on the routed DEF** | — | Zero signal M2–M5 wires in either bridge zone (a same-size mid-die control box finds 207 segments). VDD M5 north ring one segment `x[8.12, 1666.84]`, VSS M4 west ring one segment `y[1.68, 1107.68]` — identical to 8671 |
+
+Job 9842 prints `EXIT 1` because the script's last command `head`s a
+`sdf_annotate.log` that the harness never writes; the 8671 run has the same
+tail. Assembled-die device LVS of the full tile is integrator scope (Open
+Risk #53).
 
 ## Known gaps (carried, not signed off)
 
