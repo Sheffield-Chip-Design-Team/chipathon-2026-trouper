@@ -38,7 +38,7 @@
       "hold": 2,
       "min_through": 1,
       "min_endpoint": 1,
-      "proof": "Same quasi-static class as training_window: 0x27 TACC_CFG (TACC_FILT/BLIND_EN) and BW_CFG are written only under RX_HOLD (Firmware Spec 3a; fpga-emul blind_set, tools/pi_blind_host.py). test_mcp_cfg_hold_settle.py monitors BW_CFG; adding 0x27 to its monitored set is OWED. Added after job 9758 (paced_nets -through u_tacc.* missed these arcs)."
+      "proof": "cocotb/tests/test_mcp_blind_operand_settle.py (blind mode: RX_HOLD does not stop the accumulator, so the budget rests on Firmware Spec 3a item 0 -- TACC_FILT/BW change only with BLIND_EN off and drained, never in the BLIND_EN write; the 3a sequence gives 0 operand loads < 3 cycles after a change over 24 phases, the old combined write gives 10) -- HQE job 9845, 2/2; packet mode: RX_HOLD config monitor, job 4368"
     },
     "pcfsm_quasi_static": {
       "setup": 3,

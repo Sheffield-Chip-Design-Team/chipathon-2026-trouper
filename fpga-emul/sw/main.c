@@ -1010,15 +1010,25 @@ static void blind_service(void) {
 }
 
 /* psram_buf_ctrl latches the replay offset when BLIND_EN rises, so the
- * delay MUST be written before 0x27[4] (and restored only after it clears). */
+ * delay MUST be written before 0x27[4] (and restored only after it clears).
+ *
+ * TACC_FILT (0x27[5]) and BW_CFG feed the training multiplier, which the
+ * signoff SDC times as a 3-cycle path (training_operand). RX_HOLD does not
+ * stop the accumulator while BLIND_EN is set, so change TACC_FILT only while
+ * BLIND_EN is 0 and the accumulator has drained (>= 64 clocks, 2 us), never
+ * in the same write that sets or clears BLIND_EN (Firmware Spec 3a). */
 static void blind_set(u8 en) {
+    u8 cfg = reg_read(REG_TACC_CFG);
+    u8 filt = (en && blind_filt) ? 0x20u : 0u;
     reg_write(REG_RX_HOLD, 0x01u);
+    reg_write(REG_TACC_CFG, (u8)(cfg & ~0x10u));            /* 1. BLIND_EN off, filter unchanged */
+    usleep(2);                                              /*    accumulator drains */
+    reg_write(REG_TACC_CFG, (u8)((blind_win & 0x0Fu) | filt)); /* 2. filter/window, blind still off */
     if (en) {
         reg_write(REG_REPLAY_DELAY_LO, (u8)(blind_delay & 0xFFu));
         reg_write(REG_REPLAY_DELAY_HI, (u8)(blind_delay >> 8));
+        reg_write(REG_TACC_CFG, (u8)((blind_win & 0x0Fu) | filt | 0x10u)); /* 3. BLIND_EN on, filter unchanged */
     }
-    reg_write(REG_TACC_CFG, (u8)((blind_win & 0x0Fu) | (en ? 0x10u : 0u) |
-                                ((en && blind_filt) ? 0x20u : 0u)));
     if (!en) {  /* back to the packet-mode default margin (1500 samples) */
         reg_write(REG_REPLAY_DELAY_LO, 0xDCu);
         reg_write(REG_REPLAY_DELAY_HI, 0x05u);

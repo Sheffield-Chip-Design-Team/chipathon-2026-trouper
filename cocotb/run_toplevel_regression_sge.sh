@@ -50,7 +50,7 @@ dbg_amask_wrap host_only_e2e pad_tieoffs io_cell_controls irq_pins \
 moderate_risks dc_removal comb_remod_transfer remod_backoff remod_sqnr remod_golden remod_flatness remod_stability remod_lora remod_amp_sweep tacc_window_clamp \
 mcp_cfg_hold_settle mcp_decimator_settle mcp_iq_samp_cnt_settle \
 mcp_mrc_settle mcp_pcfsm_settle mcp_psram_bshift_settle mcp_sc_settle \
-mcp_tacc_settle \
+mcp_tacc_settle mcp_blind_operand_settle \
 w_valid_split bypass_backoff noise_window_edge tacc_acc_overflow sc_acc_overflow \
 decimator_golden mrc_golden tacc_golden"
 

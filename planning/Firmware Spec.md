@@ -204,6 +204,7 @@ No write hung the chip, and every one recovered by the next packet. The rules:
 | `SC_FORCE_LOCK` `0x19` | In the gap it starts a fake packet that can overlap the next preamble. Bring-up only. |
 | `TACC_NOISE_TRIG` `0x1F` | Rejected while training/active (`NOISE_TRIG_REJECTED`). Trigger only between packets. |
 | `SC_THR` `0x0C`/`0x0D`, `COMB_CFG`, `MIMO_CTRL` | Not gated. A new `SC_THR` applies from the next evaluation, so change it between packets. |
+| `TACC_FILT` `0x27[5]`, `BW_CFG` `0x0A` with `BLIND_EN` | Change only while `BLIND_EN` is 0 and ≥ 2 µs after clearing it, never in the write that sets or clears `BLIND_EN` (§3a). Timing requirement, not a bench finding: `RX_HOLD` does not stop the accumulator in blind mode. |
 
 ## 0b. PKT_TIMEOUT_SYMS per SF (Open Risks #14, bench-checked 2026-12-08)
 
@@ -300,6 +301,7 @@ fixed-point tolerance
 
 Bench-validated 2026-12-09 (`fpga-emul/TODO.md`, `fpga-emul/sw/main.c` `blind_service`):
 
+0. **Config change order (timing rule, Open Risks #43).** `TACC_FILT` (0x27[5]) and `BW_CFG` (0x0A) feed the training-accumulator multiplier, which the signoff SDC times as a 3-cycle path (`training_operand`). `RX_HOLD` does not stop the accumulator while `BLIND_EN` is set, so under `RX_HOLD`: (a) clear `BLIND_EN` with `TACC_FILT` unchanged; (b) wait ≥ 2 µs (64 clocks; the accumulator drains in ≤ ~51); (c) write `TACC_FILT`/window, `BW_CFG`, `SF_CFG`; (d) set `BLIND_EN` with `TACC_FILT` unchanged. Never change `TACC_FILT` in the same write as `BLIND_EN`. Implemented in `fpga-emul/sw/main.c` `blind_set()` and `pi_blind_host.py` `blind_off()`; checked by `cocotb/tests/test_mcp_blind_operand_settle.py`.
 1. Under `RX_HOLD`, write `REPLAY_DELAY` (0x77/0x78, units of 64 samples, a whole number of (W+1)-symbol periods) **before** setting `0x27[4]` — the offset is latched on entry.
 2. On each `TRAINING_DONE` IRQ, read `N_ACC` + Z (0x40–0x6F) inside the 1-symbol gap (`TRAINING_STATUS[0]` is 1 only during the gap), then clear the IRQ.
 3. Delay = 2 periods (pipelined): write the previous block's W first in the gap, compute the new W off-gap. Delay = 1 period requires read + compute + write in the gap (met on a 100 MHz MicroBlaze at SF7/BW250 with 113 samples spare; not assumed for an RPi).

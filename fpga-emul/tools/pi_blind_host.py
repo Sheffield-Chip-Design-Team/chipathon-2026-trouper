@@ -160,6 +160,15 @@ class Irq:
         return None
 
 
+def blind_off(chip):
+    """Clear BLIND_EN without touching TACC_FILT, then wait for the training
+    accumulator to drain (<= ~51 clocks; 2 us = 64 clocks at 32 MHz) before
+    the caller changes TACC_FILT or BW (Firmware Spec 3a). Needs RX_HOLD set."""
+    cfg = chip.rd(REG["TACC_CFG"])[0]
+    chip.wr(REG["TACC_CFG"], cfg & ~0x10)
+    time.sleep(2e-6)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--sf", type=int, default=7)
@@ -210,14 +219,20 @@ def main():
         st = chip.rd(REG["PSRAM_STATUS"])[0]
         if not st & 0x08:
             sys.exit(f"PSRAM not initialised (status 0x{st:02X})")
-    # configure: delay BEFORE BLIND_EN (latched on entry)
+    # configure: delay BEFORE BLIND_EN (latched on entry). TACC_FILT and BW feed
+    # the training multiplier (3-cycle path in the signoff SDC) and RX_HOLD does
+    # not stop the accumulator in blind mode, so: clear BLIND_EN alone, let the
+    # accumulator drain, change filter/BW/SF, then set BLIND_EN alone
+    # (Firmware Spec 3a).
+    filt = 0 if a.no_filt else 0x20
     chip.wr(REG["RX_HOLD"], 1)
-    chip.wr(REG["TACC_CFG"], a.win & 0x0F)                 # leave blind first (re-entry re-latches)
+    blind_off(chip)                                        # leave blind first (re-entry re-latches)
+    chip.wr(REG["TACC_CFG"], (a.win & 0x0F) | filt)
     chip.wr(REG["SF"], a.sf)
     chip.wr(REG["BW"], 0 if a.bw == 250 else 1)
     chip.wr(REG["DLY_LO"], units & 0xFF)
     chip.wr(REG["DLY_HI"], units >> 8)
-    chip.wr(REG["TACC_CFG"], (a.win & 0x0F) | 0x10 | (0 if a.no_filt else 0x20))
+    chip.wr(REG["TACC_CFG"], (a.win & 0x0F) | filt | 0x10)
     chip.wr(REG["RX_HOLD"], 0)
     chip.wr(REG["IRQ_CLEAR"], 0xFF)
     rb = chip.rd(REG["TACC_CFG"])[0]
@@ -276,7 +291,7 @@ def main():
             w = eigvec(sum(zs), a.method, d) if zs else pend
             tc = time.perf_counter_ns() - tc
             ingap_w = None
-            if a.lag == 1:
+            if a.lag == 1 and w is not None:               # no good block yet: leave W as is
                 chip.wr(REG["W"], *w)
                 tw = time.perf_counter_ns()
                 ingap_w = chip.rd(REG["TSTAT"])[0] & 1
@@ -299,7 +314,8 @@ def main():
     finally:
         log.close()
         chip.wr(REG["RX_HOLD"], 1)
-        chip.wr(REG["TACC_CFG"], a.win & 0x0F)
+        blind_off(chip)                                    # BLIND_EN off first, filter unchanged
+        chip.wr(REG["TACC_CFG"], a.win & 0x0F)             # then the filter
         chip.wr(REG["DLY_LO"], 0xDC); chip.wr(REG["DLY_HI"], 0x05)
         chip.wr(REG["RX_HOLD"], 0)
         if lat:

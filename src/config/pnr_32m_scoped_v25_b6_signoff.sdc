@@ -315,8 +315,13 @@ set tacc_window_regs [get_cells -of_objects \
 # operand registers. rb_tacc_filt / rb_blind_en (0x27[5]/[4], new with blind
 # mode) and rb_bw_sel / rb_sample_shift select the boxcar operand path
 # (training_acc opnd(): filt_on, sample_shift) feeding mulA_ext/mulB_ext and the
-# raw_*_s group sums. All are host-written only under RX_HOLD (Firmware Spec 3a,
-# blind_set / pi_blind_host.py), same honest quasi-static class as tacc_qs_srcs.
+# raw_*_s group sums. RX_HOLD alone does NOT make this honest: it does not stop
+# the accumulator while BLIND_EN is set. The 3-cycle budget rests on the host
+# rule in Firmware Spec 3a item 0 -- change TACC_FILT/BW only with BLIND_EN off
+# and drained (>= 2 us), never in the write that toggles BLIND_EN (main.c
+# blind_set, pi_blind_host.py blind_off) -- checked by
+# cocotb/tests/test_mcp_blind_operand_settle.py, which also shows the old
+# combined write violating it (PR #63 review P1).
 # Job 9758 showed the paced_nets -through u_tacc.* blanket silently missing
 # these arcs once synthesis left no named u_tacc net on them (TT -12 ns,
 # SS -63 ns, false), so they get their own -through/-to scope.
