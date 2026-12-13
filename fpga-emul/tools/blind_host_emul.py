@@ -21,6 +21,13 @@ known symbol positions. Methods:
   (old)      noise-whitened: per-antenna noise floor d_k = min over the last
              --nf-blocks blocks of that block's own Z_kk; eigenvector of
              D^-1/2 S D^-1/2, then w = conj(D^-1/2 u) (MRC for unequal noise)
+--two-eig (needs --packets of 100+ for stable numbers) adds a second output
+steered by the second eigenvector (noise-whitened, noise floor = min, causal K)
+and prints per packet set: SER of e1 alone, e2 alone, the better of the two per
+packet (a receiver that decodes both and keeps the CRC-good one), the span genie
+(ideal unmixing restricted to the e1/e2 subspace, knows h), genie MMSE, antenna
+0, and the fraction of error-free packets with e1 alone and with either.
+
 Window strategies (--windows, all with the exact eigenvector unless a
 method is given as win:method):
   causal     last K blocks (what the chip + firmware do today, delay 2 periods)
@@ -78,20 +85,73 @@ def nf_track(Z, nb, a, est, nscale):
     return d
 
 
+def block_cov(x, a, M, T, phase):
+    """Z of every block: block m accumulates [e_m - W*M, e_m), e_m = phase + m*P
+    (cyclic), box filter over D = 2^sample_shift."""
+    P = (a.win + 1) * M
+    D = 2 if a.bw == 250 else 4
+    Z = np.zeros((T // P, 4, 4), complex)
+    for m in range(T // P):
+        idx = (phase + m * P - a.win * M + np.arange(a.win * M)) % T
+        xb = x[idx]
+        if D > 1:
+            xb = xb.reshape(-1, D, 4).mean(1)
+        Z[m] = xb.T @ np.conj(xb)
+    return Z
+
+
+def run_two(st, a, phase):
+    """Two output streams from the two largest whitened eigenvectors."""
+    x = st["iq4"][..., 0].astype(float) + 1j * st["iq4"][..., 1]
+    M, N, T = st["M"], st["N"], st["T"]
+    P = (a.win + 1) * M
+    Z = block_cov(x, a, M, T, phase)
+    nb = len(Z)
+    d = nf_track(Z, nb, a, "min", st["nscale"])
+    V = []                                             # (4, 2) per block, y = x @ conj(V)
+    y = np.zeros((T, 2), complex)
+    blk = np.zeros(T, int)
+    for m in range(nb):
+        r = 1 / np.sqrt(d[m])
+        S = sum(Z[(m - i) % nb] for i in range(a.k)) * np.outer(r, r)
+        _, U = np.linalg.eigh(S)
+        V.append(r[:, None] * U[:, [-1, -2]])
+        seg = (phase + m * P - P + a.delta + np.arange(P)) % T
+        y[seg] = x[seg] @ np.conj(V[m])
+        blk[seg] = m
+    out = {}
+    for who, info, s, h, hi, sign in (("wanted", "info", "s", "h", "h2", 1),
+                                      ("interf", "info2", "s2", "h2", "h", -1)):
+        if not st.get(info) or (who == "interf" and st[info][0]["sf"] != a.sf):
+            continue
+        E = []
+        for j, inf in enumerate(st[info]):
+            idx = (inf["pay_start"] - LEAD + np.arange(LEAD + a.pay * M + 512)) % T
+            ref = st[s][idx]
+            R = np.diag(st["nscale"] * st["A"] ** 2 * st["nvar"]).astype(complex)
+            if a.int_db is not None:
+                R += st["A"] ** 2 * 10 ** (sign * a.int_db / 10) * np.outer(st[hi][j], np.conj(st[hi][j]))
+            span = np.zeros(len(idx), complex)
+            for m in np.unique(blk[idx]):
+                v = V[m]
+                c = np.linalg.solve(np.conj(v).T @ R @ v, np.conj(v).T @ st[h][j])
+                sel = blk[idx] == m
+                span[sel] = x[idx[sel]] @ np.conj(v @ c)
+            E.append([np.mean(demod(z, ref, 0, a.pay, M, N, a.bw)) for z in (y[idx, 0], y[idx, 1], span)])
+        E = np.array(E)
+        best = E[:, :2].min(1)
+        out[who] = dict(e1=E[:, 0].mean(), e2=E[:, 1].mean(), best=best.mean(), span=E[:, 2].mean(),
+                        ok1=np.mean(E[:, 0] == 0), ok2=np.mean(best == 0))
+    return out
+
+
 def run(st, a, method, phase, win="causal"):
     x = st["iq4"][..., 0].astype(float) + 1j * st["iq4"][..., 1]       # (T, 4)
     M, T = st["M"], st["T"]
     P = (a.win + 1) * M
     D = 2 if a.bw == 250 else 4
     nb = T // P
-    # block m accumulates [e_m - W*M, e_m), e_m = phase + m*P (cyclic)
-    Z = np.zeros((nb, 4, 4), complex)
-    for m in range(nb):
-        idx = (phase + m * P - a.win * M + np.arange(a.win * M)) % T
-        xb = x[idx]
-        if D > 1:
-            xb = xb.reshape(-1, D, 4).mean(1)
-        Z[m] = xb.T @ np.conj(xb)
+    Z = block_cov(x, a, M, T, phase)
     y = np.zeros(T, complex)
     est = method.split("@")[1] if "@" in method else "min"
     base = method.split("@")[0]
@@ -153,13 +213,15 @@ def main():
     ap.add_argument("--int-sf", type=int, default=None, help="interferer SF (default = --sf)")
     ap.add_argument("--fd", type=float, default=0.0, help="Doppler Hz (time-varying channel within packets)")
     ap.add_argument("--ema-gate", type=float, default=1.25, help="ema estimator: update only if all Z_kk < gate x est")
+    ap.add_argument("--two-eig", action="store_true", help="second output on eigenvector 2 (see above)")
     a = ap.parse_args()
     M = (1 << a.sf) * (FS // (a.bw * 1000))
     meths = [("causal", m) for m in a.methods.split(",") if m] + \
             [(w, "eigh") for w in a.windows.split(",") if w and w != "causal"]
     print(f"{'SNR':>5} " + ("       " if a.int_db is not None else "")
           + " ".join(f"{(m if w == 'causal' else w):>8}" for w, m in meths) + "   ant0  genieMRC"
-          + ("  genieMMSE" if a.int_db is not None else ""))
+          + ("  genieMMSE" if a.int_db is not None else "")) if not a.two_eig else \
+        print("  SNR  int  who       e1     e2   best   span   mmse   ant0 | error-free: e1  either")
     for i, snr in enumerate(float(v) for v in a.snrs.split(",")):
         rng = np.random.default_rng(a.seed * 1000 + i)        # same streams as the board sweep
         st = make_stream(a.sf, a.bw, a.packets, snr, a.channel, a.pre, a.pay, a.spacing, 16.0, rng,
@@ -168,6 +230,15 @@ def main():
         phase = int(rng.integers(0, (a.win + 1) * M))
         from blind_snr_sweep import host_refs
         hr = host_refs(st, a.pay, a.bw)
+        if a.two_eig:
+            for who, v in run_two(st, a, phase).items():
+                ref = hr if who == "wanted" else host_refs(st, a.pay, a.bw, "interferer")
+                f = lambda k: ref[k][1] / max(1, ref[k][0])
+                intdb = "-" if a.int_db is None else f"{a.int_db:g}"
+                print(f"{snr:+5.0f} {intdb:>4}  {who:6} {v['e1']:.3f}  {v['e2']:.3f}  {v['best']:.3f}  "
+                      f"{v['span']:.3f}  {f('mmse' if a.int_db is not None else 'mrc'):.3f}  {f('ant0'):.3f} | "
+                      f"{v['ok1']:.2f}  {v['ok2']:.2f}", flush=True)
+            continue
         r = [run(st, a, m, phase, w) for w, m in meths]
         if a.int_db is None:
             print(f"{snr:+5.0f} " + " ".join(f"{v:8.3f}" for v in r)
