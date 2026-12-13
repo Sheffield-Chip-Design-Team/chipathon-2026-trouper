@@ -148,6 +148,20 @@ Implemented as a mode beside the SC-gated flow; `BLIND_EN=0` (reset) is the exis
 
 **Overlapping packets (2026-12-09, host emulation, SF7/BW250 Rayleigh, whitened K=4, SER; `fpga-emul/rf_results/blind_snr/host_interference.txt`):** one combiner output → one W per block, so blind steers to the strongest source. Same SF, −6 dB SNR: the stronger packet always beats one antenna (interferer 3 dB weaker: 0.097 vs 0.295); the weaker is no better than one antenna and worse once ≥6 dB down (0.686 vs 0.573), while genie MMSE gets 0.027. Equal power: both ~0.2 (genie 0.005). A stronger different-SF neighbour (SF8 on SF7) is the worst case: +6/+10 dB → 0.384/0.631 vs one antenna 0.327/0.405 (genie 0.000) — blind gives up the SF orthogonality margin to a transmitter the SX1302 is not even decoding on this SF. Claim gains for the strongest in-band transmitter only.
 
+**Two outputs, eigenvectors 1 and 2 (2026-12-13, host emulation only, not in RTL; `blind_host_emul.py --two-eig`, job 9859, `fpga-emul/rf_results/blind_snr/host_two_eig.txt`):** same overlapping-packet case, 200 packet pairs, SF7/BW250 Rayleigh, whitened K=4, −6 dB SNR, uncoded SER. "Either" takes the better stream for each packet, i.e. assumes a receiver that decodes both and keeps the CRC-good one.
+
+| Packet (relative to the other) | One antenna | Eigenvector 1 | Either of 1 and 2 | Ideal unmixing in the 1/2 subspace | Genie MMSE |
+|---|---|---|---|---|---|
+| Equal power | 0.26–0.31 | 0.21 | 0.023–0.029 | 0.004–0.007 | 0.002–0.004 |
+| 3 dB weaker | 0.42 | 0.46 | 0.065 | 0.020 | 0.011 |
+| 6 dB weaker | 0.62 | 0.71 | 0.16 | 0.072 | 0.031 |
+| 10 dB weaker | 0.83 | 0.89 | 0.47 | 0.38 | 0.22 |
+
+- **Against a single receiver** the second stream is a large gain: equal-power error-free packets rise from 0.55–0.63 (eigenvector 1) to 0.85–0.90, and a 6 dB weaker packet goes from 0.05 to 0.46.
+- At equal power neither eigenvector belongs to one transmitter; the mix changes packet to packet, so identity comes from the payload. With unequal power, 1 follows the stronger and 2 roughly nulls it.
+- With no interferer stream 2 is noise (SER 0.96) and stream 1 is unaffected. At −10 dB the gain for weak packets is smaller (6 dB down: 0.76 → 0.49).
+- **Cost, not designed:** a second combiner output, a second re-modulator and two pins (order 130k µm² if both blocks are simply duplicated, estimated from earlier synthesis figures), plus the SX1302's second radio input (same-frequency demodulation on both inputs not checked). The host only computes one more eigenvector.
+
 **Doppler / time-varying channel (2026-12-09, host emulation, Jakes Rayleigh, whitened, 64-symbol payload, SER; `host_doppler*.txt`):** the limit is the weight window's length in time (K × 9 symbols). SF7/BW250 −12 dB: K = 4 holds to ~10 Hz (0.015 → 0.038), 40 Hz (car) 0.176 (K = 2: 0.061; one antenna 0.41). SF9/BW125 −18 dB: static 0.030, 4 Hz (walking) 0.139 at best (W = 8, K = 2), 10 Hz ~0.25, vs one antenna ~0.45–0.5 and genie ≤ 0.03 — about half the gain gone at walking speed; shorter blocks do not help. SF10–12 will be worse. Common carrier offset cancels in Z; a frequency offset *between* the four front-ends would act as Doppler of that size, so they must share one reference (they do on the test board, per user 2026-12-09).
 
 ## 6. Open questions
