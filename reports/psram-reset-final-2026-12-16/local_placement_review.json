@@ -1,0 +1,206 @@
+{
+  "job": 10563,
+  "component_count": 53584,
+  "changed_components": {
+    "_33438_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__clkinv_1",
+        [
+          "PLACED",
+          "1386560",
+          "2030560",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__clkinv_2",
+        [
+          "PLACED",
+          "1423520",
+          "2061920",
+          "FS"
+        ]
+      ]
+    },
+    "_46484_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__nor3_1",
+        [
+          "PLACED",
+          "906080",
+          "2132480",
+          "N"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__nor3_2",
+        [
+          "PLACED",
+          "906080",
+          "1897280",
+          "N"
+        ]
+      ]
+    },
+    "_47307_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi221_1",
+        [
+          "PLACED",
+          "1447040",
+          "1920800",
+          "S"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi221_2",
+        [
+          "PLACED",
+          "1532160",
+          "1740480",
+          "N"
+        ]
+      ]
+    },
+    "_47308_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi211_1",
+        [
+          "PLACED",
+          "1405600",
+          "2132480",
+          "N"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi211_2",
+        [
+          "PLACED",
+          "1484000",
+          "1709120",
+          "N"
+        ]
+      ]
+    },
+    "_47319_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__oai21_1",
+        [
+          "PLACED",
+          "1498560",
+          "1795360",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__oai21_2",
+        [
+          "PLACED",
+          "1536640",
+          "1732640",
+          "FS"
+        ]
+      ]
+    },
+    "_47320_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__xor2_1",
+        [
+          "PLACED",
+          "1410080",
+          "2022720",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__xor2_2",
+        [
+          "PLACED",
+          "1405600",
+          "2022720",
+          "N"
+        ]
+      ]
+    },
+    "_47339_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__xnor2_1",
+        [
+          "PLACED",
+          "1425760",
+          "2061920",
+          "S"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__xnor2_2",
+        [
+          "PLACED",
+          "1522080",
+          "1787520",
+          "N"
+        ]
+      ]
+    },
+    "_48250_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
+        [
+          "PLACED",
+          "899360",
+          "2093280",
+          "S"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_2",
+        [
+          "PLACED",
+          "865760",
+          "1912960",
+          "N"
+        ]
+      ]
+    },
+    "_49099_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
+        [
+          "PLACED",
+          "837760",
+          "2179520",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_2",
+        [
+          "PLACED",
+          "822080",
+          "1952160",
+          "FS"
+        ]
+      ]
+    },
+    "_49216_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
+        [
+          "PLACED",
+          "934080",
+          "2179520",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_2",
+        [
+          "PLACED",
+          "906080",
+          "1873760",
+          "FS"
+        ]
+      ]
+    }
+  }
+}

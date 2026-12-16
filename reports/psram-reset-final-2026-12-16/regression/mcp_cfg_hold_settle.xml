@@ -1,0 +1,9 @@
+<testsuites name="results">
+  <testsuite name="all" package="all">
+    <property name="random_seed" value="1797456173" />
+    <testcase name="test_no_lock_while_held" classname="test_mcp_cfg_hold_settle" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_mcp_cfg_hold_settle.py" lineno="164" time="3.5669729709625244" sim_time_ns="9284875.0" ratio_time="2603012.43535763" />
+    <testcase name="test_config_changes_only_while_held" classname="test_mcp_cfg_hold_settle" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_mcp_cfg_hold_settle.py" lineno="198" time="2.505972385406494" sim_time_ns="2623625.0" ratio_time="1046948.88709814" />
+    <testcase name="test_release_waits_for_settled_config" classname="test_mcp_cfg_hold_settle" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_mcp_cfg_hold_settle.py" lineno="257" time="0.018298625946044922" sim_time_ns="24593.75" ratio_time="1344021.6807817589" />
+    <testcase name="test_training_operand_config_settle" classname="test_mcp_cfg_hold_settle" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_mcp_cfg_hold_settle.py" lineno="278" time="0.03511238098144531" sim_time_ns="43906.25" ratio_time="1250449.2367863546" />
+  </testsuite>
+</testsuites>
