@@ -42,8 +42,9 @@
 // cycle-accurately by cocotb/dbg_write_collision/test_dbg_write_collision.py
 // (verification-plan row #16, SGE jobs 3548-3550).
 //
-// QPI init sequence (SPI serial mode on SIO[0]):
-//   RSTEN(0x66) → RST(0x99) → tRST wait → Enter QPI(0x35)
+// QPI init sequence (safe after chip-only reset with PSRAM still powered):
+//   Exit QPI(0xF5, quad) → RSTEN(0x66, serial) → RST(0x99, serial)
+//   → tRST wait → Enter QPI(0x35, serial)
 //
 // Sample format in PSRAM (8 bytes/sample):
 //   byte 0=i0, 1=q0, 2=i1, 3=q1, 4=i2, 5=q2, 6=i3, 7=q3
@@ -376,7 +377,7 @@ module psram_buf_ctrl #(
                       (dbg_idx == 3'd6) ? dbg_buf[15:8]  : dbg_buf[7:0];
 
     // -----------------------------------------------------------------------
-    // QE_INIT sub-cycle FSM (32 sub-cycles, same as original)
+    // QE_INIT sub-cycle FSM (quad exit uses spare encodings 32–35)
     // -----------------------------------------------------------------------
     reg [5:0] init_sub;
     reg [7:0] init_sr;
@@ -551,7 +552,7 @@ module psram_buf_ctrl #(
             // toggling sio_out through the RSTEN/RST/Enter-QPI bytes -- CE#
             // low with SCK frozen and SIO still changing is exactly the pad
             // glitch qspi_owner_eff exists to prevent. QE_INIT is also a
-            // hardware-interlocked 3-command sequence (RSTEN must be
+            // hardware-interlocked initialization sequence (RSTEN must be
             // immediately followed by RST or the PSRAM abandons the reset
             // arm) -- there is no safe mid-sequence boundary to hand off at,
             // so the fix defers the whole handoff to the state boundary at
@@ -708,7 +709,7 @@ module psram_buf_ctrl #(
                     sio_oe <= 4'd0;
                     if (init_start && !qspi_owner) begin
                         state    <= S_QE_INIT;
-                        init_sub <= 6'd0;
+                        init_sub <= 6'd32;
                         init_sr  <= 8'h66; // RSTEN
                     end
                 end
@@ -716,13 +717,13 @@ module psram_buf_ctrl #(
                 // ------------------------------------------------------------
                 // S_QE_INIT — one-time PSRAM software-reset + QPI-mode-entry
                 // handshake (APS6404L datasheet §12 "Reset Operation" + §11.3
-                // "QPI Quad Mode Exit/Entry"). Bit-banged over legacy 1-wire
-                // SPI mode (sio_oe=4'b0001, SIO[0] only) because the PSRAM
-                // does not understand QPI-encoded commands until after the
-                // Enter-QPI command below has been sent the slow way — none
-                // of these three commands has a data phase, the PSRAM sends
-                // nothing back, each is command-byte-only, MSB-first, one bit
-                // per sub-cycle.
+                // "QPI Quad Mode Exit/Entry"). First send 0xF5 on all four
+                // SIOs (two clocks, sub 32–35) to recover a powered PSRAM left
+                // in QPI by a chip-only reset. In SPI mode this is only two
+                // command bits before CE# rises, so no command is executed.
+                // Then send the three serial command bytes on SIO[0]. The
+                // existing 6-bit init_sub has room for this preamble without
+                // adding state registers. CE# high separates every command.
                 //
                 //   1. RSTEN (0x66), sub 0-8   — "Reset Enable": arms the
                 //      device for a reset. By itself does nothing; datasheet:
@@ -757,6 +758,11 @@ module psram_buf_ctrl #(
                     sio_oe <= 4'b0001;
                     if (qpi_step) begin
                     case (init_sub)
+                        // Exit QPI: harmless incomplete command if already SPI.
+                        6'd32: begin ce_n <= 1'b0; sio_oe <= 4'hF; sio_out <= 4'hF; init_sub <= 6'd33; end
+                        6'd33: begin sio_oe <= 4'hF; sio_out <= 4'h5; init_sub <= 6'd34; end
+                        6'd34: begin ce_n <= 1'b1; sio_oe <= 4'd0; init_sub <= 6'd35; end
+                        6'd35: init_sub <= 6'd0; // CE# high before serial RSTEN
                         // ---- RSTEN (0x66): 8 bits MSB-first on SIO[0] ----
                         6'd0:  begin ce_n <= 1'b0; sio_out <= {3'd0, init_sr[7]}; init_sr <= {init_sr[6:0],1'b0}; init_sub <= 6'd1; end
                         6'd1:  begin sio_out <= {3'd0, init_sr[7]}; init_sr <= {init_sr[6:0],1'b0}; init_sub <= 6'd2; end

@@ -1485,6 +1485,9 @@ range.
 
 ### 69. PSRAM QPI output pads launch on the same edge as the forwarded clock, and are unconstrained at signoff
 
+**2026-12-16 test-chip decision:** PSRAM timing acceptance is 32 MHz at typical (`nom_tt_025C_3v30`); SS closure is not required. Retain realistic pad/board setup and hold validation. The Arty/AFE review estimates ~6 ns RC round trip (200 Ω / ~15 pF), not a measured ASIC-board flight time. No additional RTL timing changes are selected on that estimate. The first reset-recovery candidate (job 10472) was built from a stale branch and is superseded; its checks do not sign off this current-main promotion.
+
+
 `psram_buf_ctrl.v` drives `ce_n` / `sio_out` / `sio_oe` / `sck_en` from the
 `always @(posedge clk_32m)` block (line 287) while `sck` is a bare
 combinational gate of the core clock (`assign sck = sck_en & clk_32m`, line
@@ -2647,6 +2650,9 @@ DIV>1 is debug-port-only; document that on the parameter.
 
 ### 79. `psram_sio_in_q` negedge capture samples on the PSRAM's own data-launch edge — hold dependency, unconstrained — **WAIVER 2026-12-10 — not closed**
 
+**2026-12-16 decision:** verify PSRAM read setup/hold at typical for this test chip. The existing board/hold waiver history is retained; small board delay does not eliminate the minimum-delay check.
+
+
 > **WAIVER 2026-12-10 — not closed.** The comments are corrected (capture is the falling edge, a full cycle after launch; the same-edge new nibble is a hold race). The signoff SDC does check that race (`-clock_fall -min 2.0` on the SIO inputs), but with **zero pad/PCB delay as a placeholder**, so the STA pass does not prove silicon margin. **Waiver (needs user sign-off):** accept on the datasheet tACLK_min = 2 ns, and confirm on the PSRAM board bench (arriving ~2026-12-14); tied to #69/#72.
 
 APS6404L §11.1: read data is valid tACLK after SCK **falling**; with
@@ -2674,11 +2680,14 @@ misaligned under the new sub-cycle schedule; any run via their
 
 ### 89. Some PSRAM/replay registers drop mid-packet writes silently, and the PSRAM bring-up controls are not gated
 
+**2026-12-16 decision — firmware discipline:** assert `RX_HOLD`, wait for `PACKET_ACTIVE=0`, and poll `DBG_BUSY` before each debug operation. Wait for completion and restore local ownership and operational read trim before releasing `RX_HOLD`. Structural PSRAM/replay writes are between packets and read back to detect rejection. No extra RTL debug arbitration or gates are required for this test chip.
+
+
 The bench register fuzz of 2026-12-08 found no hang or gate leak in 450 cases; the details are in Firmware Spec §0a. Two inconsistencies remain:
 1. **Silent drops.** `REPLAY_DELAY` (0x77/0x78), `REPLAY_BACKDATE` (0x7B) and `PSRAM_EN` (0x70[0]) are dropped while `PACKET_ACTIVE` without setting `CFG_WR_REJECTED`, unlike every other gated register.
 2. **Ungated bring-up controls.** `QSPI_OWNER` (0x70[3]), `PSRAM_RD_TRIM` (0x7A) and the `PSRAM_DBG_CTRL` triggers (0x75) are not gated at all. Mid-packet `QSPI_OWNER`/`RD_TRIM` destroy that packet's output, and a debug access during the preamble delays lock by one symbol.
 
-Firmware rules cover both. Cheap RTL hardening: route the dropped writes into `cfg_wr_rejected`, and gate the bring-up controls on `RX_HOLD`. Not decided.
+Firmware rules cover both. The 2026-12-16 decision above accepts firmware discipline; additional RTL rejection flags or gating are not required for this test chip.
 
 
 ### 71. TRPR-RMD-005's SQNR floor is stricter than the characterized worst case (item 1, `!en` re-enable, resolved 2026-10-10)
@@ -2901,6 +2910,9 @@ proves no false `NOISE_READY` occurs.
 
 ### 55. Power-on / startup sequencing has no on-chip enforcement — unverified in silicon
 
+**2026-12-16 decision — firmware-owned tPU:** wait ≥150 µs after the PSRAM supply is stable before setting `PSRAM_EN`. FPGA boot currently provides an implicit delay; there is no explicit pre-enable `usleep(150)`, and post-enable `usleep(10)` only polls completion. No RTL timer is required. The reset-recovery RTL prepends quad `0xF5` before serial reset/QPI entry; hardware recovery remains to be checked on the real PSRAM. INIT_DONE means sequence completion; a firmware known-pattern memory check is appropriate.
+
+
 Four related gaps surfaced while checking whether the PSRAM QSPI clock could
 be run below 32 MHz:
 
@@ -2920,8 +2932,8 @@ be run below 32 MHz:
    estimated by hand-counting FSM states as ~62.5 ns (12.5 ns margin over
    the APS6404L's tRST ≥ 50 ns) — that hand count was wrong.
    `cocotb/tests/test_startup.py::test_qe_init_trst_margin` measures the
-   actual RST(`0x99`)→Enter-QPI(`0x35`) CE# gap in simulation at **750 ns**
-   (700 ns margin) — comfortable. Left in as a regression test rather than
+   actual RST(`0x99`)→Enter-QPI(`0x35`) CE# gap at **93.75 ns**
+   (43.75 ns margin in the reset-recovery startup test) — comfortable. Left in as a regression test rather than
    a live risk; downgrading this sub-item accordingly.
 3. **`rst_n` is the raw `RESETB` pin, unsynchronized, no on-chip POR or
    deglitch** (`trouper_top.v:70`: `wire rst_n = RESETB;`). Reset-ordering
@@ -3912,6 +3924,9 @@ than a future contingency. The associated per-branch RSSI risk is documented
 as Low in `planning/per-branch-rssi-via-sx1302.md`.
 
 ### 30. PSRAM debug-read R=64 collision budget — CLOSED 2026-07-26
+
+**2026-12-16 decision:** use PSRAM debug access only under the quiescent firmware procedure in #89; no extra capture/debug buffering is required.
+
 
 The R=128 header comments were corrected in both RTL trees. Directed
 `dbg_write_collision` verification proves that a 31-cycle fetch exceeds the
