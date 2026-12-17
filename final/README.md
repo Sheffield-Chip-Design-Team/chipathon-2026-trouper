@@ -92,13 +92,31 @@ the 9813 baseline for all six groups.
 | `max_ff_n40C_3v60` | +6.795 ns | 0 | +0.142 ns |
 | `max_ss_125C_3v00` | **−24.882 ns** | −4768.5 ns | +1.833 ns |
 
-SS is 8.4 ns worse than 9813 (−16.47 ns) — diagnostic under the TT-only
-target, but not a closed item. The "SS at raised rail" check was **not re-run**
-for this candidate.
+**SS note.** The −24.88 ns flow figure uses the trimmed signoff SDC
+(`pnr_32m_scoped_v25_b6_signoff.sdc`, 6 multicycle groups; 20 exceptions are
+commented out as `TRIM-TT` because typical does not need them). 9813's
+−16.47 ns came from the older SDC with all exceptions, so the two flow numbers
+are not comparable. Same-SDC A/B on the max-RC SPEF (jobs 10583/10584):
+
+| SDC | Netlist | SS 3.0 V setup | SS 4.5 V setup | TT setup |
+|---|---|---:|---:|---:|
+| Trimmed signoff | 9813 | −29.37 ns | −7.36 ns | +0.66 ns |
+| Trimmed signoff | **10571** | −24.88 ns | −4.57 ns | +2.64 ns |
+| All 32 exceptions restored | 9813 | −16.43 ns | +1.01 ns | +6.78 ns |
+| All 32 exceptions restored | **10571** | −17.64 ns | +0.48 ns | +5.60 ns |
+
+Under the trimmed SDC 10571 is better than 9813 at every corner. With all
+exceptions restored it is ~1.2 ns worse at SS 3.0 V (+0.48 vs +1.01 ns at
+4.5 V) and SS TNS is ~3x worse (−2365 vs −707 ns), consistent with a fresh
+placement; not traced. The worst trimmed-SDC SS path is `rb_sf_cfg[2]` → ~35-gate
+shift/add cone → `u_tacc.blk_next[]`, a packet-active write-gated arc whose
+exception (`tacc_qs`, SDC line 311) is one of the trimmed ones. Cell sizing
+cannot close it. SS stays diagnostic under the TT-only target; recipe inputs
+are in `pd/ss_recheck_10571/` on NFS.
 
 ## Known gaps (carried, not signed off)
 
-- **SS setup** −24.88 ns / −4768.5 ns (context only, #1/#40/#69).
+- **SS setup** −24.88 ns / −4768.5 ns under the trimmed SDC (−17.64 ns with all exceptions restored; see SS note). Context only, #1/#40/#69.
 - **Max slew / max cap**, flow STA (violating pins):
 
   | Corner | Max slew | Max cap |
