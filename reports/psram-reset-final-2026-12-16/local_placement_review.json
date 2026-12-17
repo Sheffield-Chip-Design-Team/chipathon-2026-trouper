@@ -1,5 +1,5 @@
 {
-  "job": 10563,
+  "job": 10571,
   "component_count": 53584,
   "changed_components": {
     "_33438_": {
@@ -22,6 +22,86 @@
         ]
       ]
     },
+    "_33505_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__clkinv_1",
+        [
+          "PLACED",
+          "1090880",
+          "2179520",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__clkinv_2",
+        [
+          "PLACED",
+          "936320",
+          "2179520",
+          "N"
+        ]
+      ]
+    },
+    "_39820_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__nor4_1",
+        [
+          "PLACED",
+          "2111200",
+          "1803200",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__nor4_2",
+        [
+          "PLACED",
+          "2111200",
+          "1803200",
+          "N"
+        ]
+      ]
+    },
+    "_40047_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi222_1",
+        [
+          "PLACED",
+          "2040640",
+          "1920800",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi222_2",
+        [
+          "PLACED",
+          "2039520",
+          "1920800",
+          "FS"
+        ]
+      ]
+    },
+    "_40146_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__nor4_1",
+        [
+          "PLACED",
+          "2359840",
+          "1724800",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__nor4_2",
+        [
+          "PLACED",
+          "2350880",
+          "1724800",
+          "N"
+        ]
+      ]
+    },
     "_46484_": {
       "before": [
         "gf180mcu_fd_sc_mcu7t5v0__nor3_1",
@@ -38,6 +118,66 @@
           "PLACED",
           "906080",
           "1897280",
+          "N"
+        ]
+      ]
+    },
+    "_46824_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__xor2_1",
+        [
+          "PLACED",
+          "1370880",
+          "2140320",
+          "S"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__xor2_2",
+        [
+          "PLACED",
+          "949760",
+          "2108960",
+          "FS"
+        ]
+      ]
+    },
+    "_46851_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__nand2_1",
+        [
+          "PLACED",
+          "1954400",
+          "2069760",
+          "FN"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__nand2_2",
+        [
+          "PLACED",
+          "2013760",
+          "2030560",
+          "FS"
+        ]
+      ]
+    },
+    "_47297_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__oai21_1",
+        [
+          "PLACED",
+          "1288000",
+          "1873760",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__oai21_2",
+        [
+          "PLACED",
+          "1256640",
+          "1693440",
           "N"
         ]
       ]
@@ -142,6 +282,26 @@
         ]
       ]
     },
+    "_47357_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__oai21_1",
+        [
+          "PLACED",
+          "857920",
+          "2171680",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__oai21_2",
+        [
+          "PLACED",
+          "819840",
+          "1952160",
+          "FS"
+        ]
+      ]
+    },
     "_48250_": {
       "before": [
         "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
@@ -176,8 +336,28 @@
         "gf180mcu_fd_sc_mcu7t5v0__aoi21_2",
         [
           "PLACED",
-          "822080",
-          "1952160",
+          "823200",
+          "1944320",
+          "N"
+        ]
+      ]
+    },
+    "_49213_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
+        [
+          "PLACED",
+          "1376480",
+          "1795360",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__aoi21_2",
+        [
+          "PLACED",
+          "1491840",
+          "1795360",
           "FS"
         ]
       ]
@@ -198,6 +378,66 @@
           "PLACED",
           "906080",
           "1873760",
+          "FS"
+        ]
+      ]
+    },
+    "_70284_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__dffq_1",
+        [
+          "PLACED",
+          "937440",
+          "2108960",
+          "FS"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__dffq_2",
+        [
+          "PLACED",
+          "937440",
+          "1803200",
+          "N"
+        ]
+      ]
+    },
+    "_70288_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__dffq_1",
+        [
+          "PLACED",
+          "1254400",
+          "2054080",
+          "N"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__dffq_2",
+        [
+          "PLACED",
+          "1252160",
+          "2054080",
+          "N"
+        ]
+      ]
+    },
+    "_71275_": {
+      "before": [
+        "gf180mcu_fd_sc_mcu7t5v0__buf_1",
+        [
+          "PLACED",
+          "845600",
+          "2148160",
+          "N"
+        ]
+      ],
+      "after": [
+        "gf180mcu_fd_sc_mcu7t5v0__buf_2",
+        [
+          "PLACED",
+          "856800",
+          "2171680",
           "FS"
         ]
       ]

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 export PDK_ROOT=/foss/pdks PDK=gf180mcuD
-D=/foss/designs/pd/pnr_post_10563
+D=/foss/designs/pd/pnr_post_10571
 OUT=${RUN_DIR:-/foss/runs}
 mkdir -p "$OUT"
 cd "$OUT"

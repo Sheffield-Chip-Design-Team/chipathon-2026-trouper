@@ -2,7 +2,7 @@
 set -euo pipefail
 export PDK_ROOT=/foss/pdks PDK=gf180mcuD STD_CELL_LIBRARY=gf180mcu_fd_sc_mcu7t5v0
 export PATH=/foss/tools/openroad-librelane/bin:$PATH
-D=/foss/designs/psram_reset_eco_fixed2_10539
+D=/foss/designs/psram_reset_eco22_10539
 OUT=${RUN_DIR:-/foss/runs}
 (cd "$D" && sha256sum -c seed_manifest.sha256 > "$OUT/seed_verified.txt")
 cp -a "$D/seed/." "$OUT/"

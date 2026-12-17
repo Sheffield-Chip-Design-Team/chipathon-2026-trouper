@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-D=/foss/designs/pd/pnr_post_10563
+D=/foss/designs/pd/pnr_post_10571
 OUT=${RUN_DIR:-/foss/runs}
 mkdir -p "$OUT"
 klayout -b -r "$D/build_bridges.py" -rd macro_gds="$D/streamout.gds" -rd output_gds="$OUT/trouper_top.gds"

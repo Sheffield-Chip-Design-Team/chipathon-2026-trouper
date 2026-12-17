@@ -20,15 +20,27 @@ proc signal_map {inst} {
 }
 foreach {name old new} {
     _33438_ clkinv_1 clkinv_2
+    _33505_ clkinv_1 clkinv_2
+    _40047_ aoi222_1 aoi222_2
     _46484_ nor3_1 nor3_2
     _47307_ aoi221_1 aoi221_2
     _47308_ aoi211_1 aoi211_2
     _47319_ oai21_1 oai21_2
     _47320_ xor2_1 xor2_2
     _47339_ xnor2_1 xnor2_2
+    _47357_ oai21_1 oai21_2
     _48250_ aoi21_1 aoi21_2
     _49099_ aoi21_1 aoi21_2
     _49216_ aoi21_1 aoi21_2
+    _71275_ buf_1 buf_2
+    _39820_ nor4_1 nor4_2
+    _40146_ nor4_1 nor4_2
+    _46824_ xor2_1 xor2_2
+    _46851_ nand2_1 nand2_2
+    _47297_ oai21_1 oai21_2
+    _49213_ aoi21_1 aoi21_2
+    _70284_ dffq_1 dffq_2
+    _70288_ dffq_1 dffq_2
 } {
     set inst [$block findInst $name]
     if {$inst eq "NULL"} {error "Missing ECO instance $name"}

@@ -19,14 +19,22 @@ Canonical full P&R: job **10539**, unchanged `src/config/trouper_top.json`,
 1675 × 1110 µm die, FD cells, `chipathon26`. Its extracted TT electrical
 limits did not pass (24 slew / 6 capacitance violations), so it is not promoted.
 
-Current sizing ECO: job **10563**, from the canonical pre-detail-route
-checkpoint. Ten existing drivers change to stronger masters of the same
-function, adding **129.5168 µm²** (about 0.01% of standard-cell area).
+Current sizing ECO: job **10571**, from the canonical pre-detail-route
+checkpoint. Twenty-two existing drivers change to stronger masters of the same
+function, adding **270.0096 µm²** (about 0.021% of standard-cell area).
 Signal pin-to-net bindings are asserted unchanged. Other cells are temporarily
 locked during detailed placement and restored before routing. The independent
-DEF comparison in `local_placement_review.json` confirms exactly those ten
+DEF comparison in `local_placement_review.json` confirms exactly those twenty-two
 components changed among 53,584; all other components retain master, status,
 position and orientation. No source RTL, SDC, padding, density or die changes.
+
+The additional sizing choices come from the full-net extracted TT audit in
+job 10570 on predecessor 10567. `margin_selection.json` records every driver
+at ≥80% of its cap/slew limit and the chosen same-function stronger master.
+One already-maximum-drive `nor4_4` is retained with 15.3% capacitance margin;
+it is nonviolating. `recipes/margins` reproduces that audit. The final candidate
+must independently pass all extracted limits; the margin selection is not a waiver.
+
 
 The accepted timing target for this test chip is **32 MHz at typical
 `nom_tt_025C_3v30`**. SS is diagnostic. The post-flow controller requires TT
@@ -56,9 +64,9 @@ Host NFS paths (container roots are `/foss/designs` and `/foss/runs` under
 
 - Original input: `/srv/eda/designs/timothyn-dev/lora-mimo/psram_reset_main_20261216`.
 - Base run: `/srv/eda/runs/timothyn-dev/lora-mimo/10539/pnr_psram_reset_main`.
-- ECO seed and script: `/srv/eda/designs/timothyn-dev/lora-mimo/psram_reset_eco_fixed2_10539`.
-- Candidate run: `/srv/eda/runs/timothyn-dev/lora-mimo/10563/eco_run`.
-- Post-check input: `/srv/eda/designs/timothyn-dev/lora-mimo/pd/pnr_post_10563`.
+- ECO seed and script: `/srv/eda/designs/timothyn-dev/lora-mimo/psram_reset_eco22_10539`.
+- Candidate run: `/srv/eda/runs/timothyn-dev/lora-mimo/10571/eco_run`.
+- Post-check input: `/srv/eda/designs/timothyn-dev/lora-mimo/pd/pnr_post_10571`.
 
 `recipes/eco` records the exact seed hashes, initial state, environment and
 repair scripts. The seed is the referenced base-run files mirrored at their

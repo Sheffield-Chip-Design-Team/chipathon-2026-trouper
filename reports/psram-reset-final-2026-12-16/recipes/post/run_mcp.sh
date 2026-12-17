@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-D=/foss/designs/pd/pnr_post_10563
+D=/foss/designs/pd/pnr_post_10571
 OUT=${RUN_DIR:-/foss/runs}
 mkdir -p "$OUT"
 export MCP_AUDIT_LIBERTY=/foss/pdks/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_3v30.lib

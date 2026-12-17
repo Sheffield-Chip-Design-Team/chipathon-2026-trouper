@@ -10,9 +10,9 @@ import shutil
 import subprocess
 import time
 
-PNR_JOB = 10563
-DESIGN = Path('/srv/eda/designs/timothyn-dev/lora-mimo/pd/pnr_post_10563')
-PNR = Path('/srv/eda/runs/timothyn-dev/lora-mimo/10563')
+PNR_JOB = 10571
+DESIGN = Path('/srv/eda/designs/timothyn-dev/lora-mimo/pd/pnr_post_10571')
+PNR = Path('/srv/eda/runs/timothyn-dev/lora-mimo/10571')
 BASE = Path('/srv/eda/runs/timothyn-dev/lora-mimo/10539/pnr_psram_reset_main')
 REPORT = Path(__file__).resolve().parents[2] / 'reports/psram-reset-final-2026-12-16'
 TERMINAL = {'DONE', 'FAILED', 'CANCELLED'}
@@ -40,7 +40,7 @@ def wait(job):
 
 def submit(label, script, cpus, mem, node='proxmox-agent'):
     text = subprocess.check_output([
-        'hqsub', '--project', 'lora-mimo', '--name', f'post10563-{label}',
+        'hqsub', '--project', 'lora-mimo', '--name', f'post10571-{label}',
         '--image', 'chipathon26', '--cpus', str(cpus), '--mem', mem,
         '--node', node, str(DESIGN / script)], text=True)
     print(text.strip(), flush=True)

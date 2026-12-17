@@ -6,7 +6,7 @@
 # STA_CORNERS = {nom_tt, max_ss, max_ff} and HOLD_VIOLATION_CORNERS = [""],
 # so it never emits a fast / min-parasitic SDF. This job derives
 # min_ff_n40C_3v60 SDF directly from the SAME routed database + min-RC
-# SPEF that sizing-ECO job 10563 produced (no new P&R, no placement perturbation),
+# SPEF that sizing-ECO job 10571 produced (no new P&R, no placement perturbation),
 # then runs the black-box gate-level host-SPI harness against it.
 #
 # min_ff = fast-fast silicon (-40C / 3.60 V) + minimum extracted RC =
@@ -17,13 +17,13 @@ set -u
 export PDK_ROOT=/foss/pdks
 export PDK=gf180mcuD
 
-CAND=/foss/designs/pd/pnr_post_10563/minff         # staged from job 10563 eco_run/final/
+CAND=/foss/designs/pd/pnr_post_10571/minff         # staged from job 10571 eco_run/final/
 ODB=$CAND/trouper_top.odb
 SPEF=$CAND/spef/min/trouper_top.min.spef
 SDC=$CAND/trouper_top.sdc
 NL=$CAND/trouper_top.nl.v
 FFLIB=$PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__ff_n40C_3v60.lib
-TB=/foss/designs/pd/pnr_post_10563/spi_gl.v
+TB=/foss/designs/pd/pnr_post_10571/spi_gl.v
 CORNER=min_ff_n40C_3v60
 
 OUT=${RUN_DIR:-/foss/runs}/gl_spi_sdf_item54_minff

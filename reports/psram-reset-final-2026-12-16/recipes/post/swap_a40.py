@@ -1,6 +1,6 @@
-"""Swap the tile's A40_trouper_top instance for our job-10563 bridged macro.
+"""Swap the tile's A40_trouper_top instance for our job-10571 bridged macro.
 
-Adds only the imported macro hierarchy (cell names prefixed A40_J10563__ to avoid
+Adds only the imported macro hierarchy (cell names prefixed A40_J10571__ to avoid
 clashing with the tile's own std-cell cells) and re-points the single
 A40_trouper_top instance at it, preserving placement (mag 0.2: 1 nm macro into a
 5 nm tile).  Output GDS -> argv path.
@@ -12,7 +12,7 @@ import pya
 chip_gds = globals()["chip_gds"]
 macro_gds = globals()["macro_gds"]
 output_gds = globals()["output_gds"]
-prefix = "A40_J10563__"
+prefix = "A40_J10571__"
 
 macro = pya.Layout()
 macro.read(macro_gds)
