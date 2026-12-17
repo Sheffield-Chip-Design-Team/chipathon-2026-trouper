@@ -39,7 +39,10 @@ must independently pass all extracted limits; the margin selection is not a waiv
 The accepted timing target for this test chip is **32 MHz at typical
 `nom_tt_025C_3v30`**. SS is diagnostic. The post-flow controller requires TT
 setup/hold to pass and TT slew/cap counts to be zero before submitting checks.
-Full physical checks and the new final artifacts remain pending.
+Extracted STA on job 10571 passes: TT setup +3.052 ns, hold +0.628 ns,
+zero TT slew/cap violations. Flow FF setup +6.795 ns / hold +0.142 ns;
+SS setup −24.882 ns / hold +1.833 ns (diagnostic). Full physical checks
+and the new final artifacts remain pending. See `timing_summary.json`.
 
 ## Regression
 
@@ -84,3 +87,13 @@ candidate views and records all submitted IDs. It never promotes automatically.
 Earlier job **10472** used a stale branch and is superseded. None of its
 artifacts or passing checks is used for this current-main promotion. Failed
 or electrically incomplete ECO candidates likewise cannot sign off `final/`.
+
+## Result (job 10571)
+
+TT setup +3.052 ns / hold +0.628 ns, zero TT slew/cap. Full guarded DRC (10578)
+63/63, 0 violations; bridged LVS match + negative control, tile XOR 0 outside
+A40, seam 12/12, nom_tt GLS 16/16 (10579); MCP audit PASS (10577, baseline
+re-approved after logical-endpoint review); min_ff hold +0.13 ns and GLS 16/16
+(10580). `final/` now holds the 10571 views with bridged GDS md5
+`f1bff44a608315b3b68472da73d436d0`. Known gaps: FF 3 cap violations, SS 12 slew /
+7 cap, SS setup -24.88 ns (diagnostic).
