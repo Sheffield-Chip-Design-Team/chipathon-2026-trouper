@@ -58,7 +58,7 @@ vdd_fingers = [(1331360, 1340860), (1343760, 1354010),
 for left, right in vdd_fingers:
     via_x, via_y = (left + right) // 2, 1098180
     top.shapes(layout.layer(layers["m2"], 0)).insert(
-        pya.Box(left, 1095000, right, 1111000))
+        pya.Box(left, 1095000, right, 1110000))  # clamp to PR_bndry (no shapes outside bbox)
     generated_via_array(top, layers["via2"], layers["m2"], layers["m3"],
                         via_x, via_y, 12, 8, "HH")
     generated_via_array(top, layers["via3"], layers["m3"], layers["m4"],
@@ -71,7 +71,7 @@ vss_fingers = [(6360, 15860), (18760, 29010), (30610, 40860),
 for bottom, top_y in vss_fingers:
     via_x, via_y = 3620, (bottom + top_y) // 2
     top.shapes(layout.layer(layers["m2"], 0)).insert(
-        pya.Box(-1000, bottom, 7000, top_y))
+        pya.Box(0, bottom, 7000, top_y))  # clamp to PR_bndry
     generated_via_array(top, layers["via2"], layers["m2"], layers["m3"],
                         via_x, via_y, 8, 12, "VV")
     generated_via_array(top, layers["via3"], layers["m3"], layers["m4"],

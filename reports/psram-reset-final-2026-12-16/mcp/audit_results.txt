@@ -1,0 +1,4 @@
+MCP audit baseline updated for synth
+MCP audit PASS: synth, 6 groups
+MCP audit baseline updated for route
+MCP audit PASS: route, 6 groups

@@ -1,0 +1,7 @@
+<testsuites name="results">
+  <testsuite name="all" package="all">
+    <property name="random_seed" value="1797456185" />
+    <testcase name="test_blind_cfg_rule_clean" classname="test_mcp_blind_operand_settle" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_mcp_blind_operand_settle.py" lineno="154" time="1.2527899742126465" sim_time_ns="1600875.0" ratio_time="1277847.8699161988" />
+    <testcase name="test_blind_cfg_combined_write_violates" classname="test_mcp_blind_operand_settle" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_mcp_blind_operand_settle.py" lineno="167" time="0.9568543434143066" sim_time_ns="1252875.0000000002" ratio_time="1309368.566514956" />
+  </testsuite>
+</testsuites>

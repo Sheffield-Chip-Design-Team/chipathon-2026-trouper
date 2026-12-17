@@ -1,20 +1,21 @@
 # trouper_top — Final P&R Outputs
 
-Curated P&R outputs from **SGE job 9813**
-(`pnr_a40_moderate_v2c_pin`, 2026-12-10), on the 1675 × 1110 µm A40 die:
-128 355 instances, 74.3 % utilisation, 1.317 mm² standard-cell area. They
-supersede the job-8671 collateral.
+Curated outputs from **SGE job 10571**: canonical P&R **10539** on current
+`main` (`0180f4f`) plus the QPI-Exit PSRAM reset-recovery RTL (`8858eaa`,
+PR #65), followed by a **22-cell drive-strength sizing ECO** (10571) and the
+out-of-flow signoff below. 1675 × 1110 µm A40 die, 53 606 std-cell instances,
+73.5 % utilisation, 1.304 mm² std-cell area. Supersedes job 9813.
 
-**Source.** RTL and `src/config/` at `b049ddd` on `fix/moderate-risks-b`.
-Since 8671 that adds blind block combining (`BLIND_EN`/`TACC_FILT`,
-`f7cb444`/`22e97a7`), the exploratory SC_FILT prefilter (`b59d728`), the
-moderate Open Risks RTL fixes #85/#86/#87/#76/#77 (`884a955`, `7704b42`),
-and four pad-pinned `buf_4` antenna buffers on the PSRAM SIO outputs
-(`b049ddd`, antenna 0). The later commit `5b9cac2` instantiates those
-buffers directly instead of through a wrapper; this netlist still has the
-wrapper names (`\u_sio_antN.antsplit`). Logic is identical.
+**Source.** Production RTL differs from `main` only in
+`src/control/psram_buf_ctrl.v` (quad `0xF5` QPI Exit before serial `0x66`/`0x99`
+reset and `0x35` QPI entry; no new state or registers). `src/config/` is
+unchanged. The ECO changes only the drive strength of 22 existing cells
+(+270.0 µm²); pin-to-net bindings are asserted unchanged, and a DEF diff shows
+exactly those 22 of 53 584 components changed. Recipes, seed hashes and
+selection data: `reports/psram-reset-final-2026-12-16/`. Job 10472 (stale
+branch) is superseded and not used.
 
-All out-of-flow gates below ran on `hpretl/iic-osic-tools:chipathon26`.
+All out-of-flow gates ran on `hpretl/iic-osic-tools:chipathon26`.
 
 ## PDN-bridge routing keepout (`src/config/pdn_cfg.tcl`)
 
@@ -48,109 +49,89 @@ same parser run on a mid-die box of the same size finds signal M2/M3/M4 wires.
 
 ## GDS
 
-`gds/trouper_top.gds` is the job-9813 flow streamout (md5
-`9d3833c41ca6183a3c567a825042755b`) with the 12 A40 power bridges inserted
-(`tools/build_a40_pdn_bridges.py`, unchanged; SGE job 9815). Adds geometry
-only. Layer deltas top-cell: M2 +24, Via2 +1152, M3 +24, Via3 +1152, M4 +18,
-Via4 +576, M5 +6 (identical to every previous promote).
+`gds/trouper_top.gds` is the job-10571 streamout with the 12 A40 power bridges
+inserted (`tools/build_a40_pdn_bridges.py`, SGE job 10586). The 12 Metal2
+bridge fingers are clamped to `PR_bndry`: the cell bbox is exactly (0,0)-(1675,1110) um
+and no layer has shapes outside the boundary (issue #101 review).
 
-**md5 of `gds/trouper_top.gds`: `5e92a3db2723b1a4e3a0404c688dab4c`**
+**md5 of `gds/trouper_top.gds`: `5a673fa9b711f85a73d2ae542dc23fa9`**
 
-From this promote on, `gds/`, `def/`, `nl/`, `pnl/` and `spice/` are stored
-in Git LFS (`.gitattributes`); earlier `final/` versions are plain Git blobs.
-
-## KLayout 63-table DRC — job 9819
-
-Full guarded run (`rtl-test/scripts/klayout_drc_guarded.sh`, per-job copy)
-against the exact bridged GDS above. **63/63 tables ran, 0 violations** —
-`reports missing 0`, `truncated 0`, `exceptions 0`, `RESULT: PASS`, guard
-exit 0.
+`gds/`, `def/`, `nl/`, `pnl/` and `spice/` are Git LFS objects.
 
 ## Signoff summary
 
-Signoff target is TT setup + hold at all corners; SS is context only
-(Open Risks #1/#40).
+Acceptance for this test chip is **32 MHz at typical (`nom_tt_025C_3v30`)**
+plus hold; SS is diagnostic only (Open Risks #1/#40, #69).
 
 | Check | Result |
 |---|---:|
 | Antenna violations | 0 nets / 0 pins |
-| Route DRC | 0 |
-| Magic DRC | 0 |
-| LVS (flow, base streamout / DEF) | 0 errors |
+| Route DRC / Magic DRC | 0 / 0 |
+| LVS (flow) | 0 errors |
 | XOR (GDS vs flow) | 0 differences |
-| PDN power-grid violations | 0 (VDD, VSS); worst IR drop 1.81 mV (0.05 %) |
-| KLayout 63-table DRC (bridged GDS, job 9819) | 63/63 ran, 0 violations |
-| Hold (flow STA corners) | MET (TNS 0); worst slack +0.108 ns at `max_ff` |
-| TT setup, signoff SDC v34 (9 corners, job 9835) | MET; nom/min/max-RC TT +1.75 / +2.67 / +0.66 ns |
-| MCP scoped-exception audit (synth 9837 + route 9838) | PASS — 6 groups each; baseline re-approved |
-| Host-SPI post-route GLS/SDF (job 9822) | PASS at nom_tt and max_ff, 16/16 checks each |
+| PDN power-grid violations | 0; worst IR drop 3.19 mV (0.10 %) |
+| KLayout 63-table DRC (bridged GDS, job 10587) | 63/63 ran, 0 violations, guard PASS |
+| TT setup / hold | **+3.052 ns / +0.628 ns**, TNS 0; TT slew/cap violations 0 / 0 |
+| MCP scoped-exception audit (10577) | PASS, 6 groups synth + route; baseline re-approved |
+| Host-SPI post-route GLS/SDF, nom_tt (10588) | PASS, 16/16 |
+| Bridged-GDS LVS (10588) | Circuits match uniquely |
+| …negative control (injected VDD↔VSS short) | Detected, as required |
+| Tile XOR vs `SSCS_2026_01` `2026-09-07T1200Z` | 0 polygons changed outside A40 halo |
+| Tile seam trace (10588) | 12/12 pass |
+| `min_ff` hold STA + GLS (10580, diagnostic) | hold +0.13 ns; GLS PASS 16/16 |
 
-**Signoff SDC v34.** The signoff SDC now keeps only the six multicycle
-groups TT needs (`paced_dsp`, `tacc_accumulate`, `timing_ref_hits`,
-`timing_ref_config`, `training_operand`, `pcfsm_quasi_static`); the other
-ten are checked single-cycle. The flow STA in `metrics.json` and
-`reports/sta/` ran with the earlier full-exception SDC (v33); the v34
-numbers come from the 9-corner re-run on this netlist and SPEFs. The needed
-set is route-dependent, so re-run that check on any future promote (Open
-Risks #43).
+**MCP baseline.** Synthesis renamed anonymous cells, so the endpoint names in
+`mcp_audit_baseline.json` were re-approved after
+`reports/psram-reset-final-2026-12-16/recipes/review_mcp_endpoints.py`
+confirmed identical through-nets and logical register (Q-net) endpoints versus
+the 9813 baseline for all six groups.
 
-**GLS (job 9822).** Run on a copy of this netlist with the four escaped
-`\u_sio_antN.antsplit` names renamed to `u_sio_antN_antsplit`, because
-iverilog SDF annotation crashes on escaped dotted names (job 9817). The
-rename was diffed to touch only those names. Netlist md5 `24172566…`, SDFs
-nom_tt `049ed6c8…`, max_ff `3babf095…`. Reset release, CHIP_ID `0xA7` /
-CHIP_REV `0x01`, MISO low after read, min-CS-hold write + readback, min
-CS-high gap, 8-byte W-bank burst + auto-inc readback, read-byte snapshot
-stability — all pass at both corners.
-
-## Post-P&R timing (flow STA, SDC v33)
+## Post-P&R timing (flow STA)
 
 | Corner | Setup WNS | Setup TNS | Hold WS |
 |---|---:|---:|---:|
-| `nom_tt_025C_3v30` | +4.343 ns | 0 | +0.580 ns |
-| `max_ff_n40C_3v60` | +7.696 ns | 0 | +0.108 ns |
-| `max_ss_125C_3v00` | **−16.469 ns** | −720.9 ns | +1.735 ns |
+| `nom_tt_025C_3v30` | +3.052 ns | 0 | +0.628 ns |
+| `max_ff_n40C_3v60` | +6.795 ns | 0 | +0.142 ns |
+| `max_ss_125C_3v00` | **−24.882 ns** | −4768.5 ns | +1.833 ns |
 
-8671 had +4.969 / +8.115 / −15.882 ns. The SS corner is the FD 5 V-cell
-voltage problem (#1/#40), context only. The worst SS path is still in
-`u_remod`: `u_remod.term_step[2]` → `u_remod.interp_i[4]`.
+**SS note.** The −24.88 ns flow figure uses the trimmed signoff SDC
+(`pnr_32m_scoped_v25_b6_signoff.sdc`, 6 multicycle groups; 20 exceptions are
+commented out as `TRIM-TT` because typical does not need them). 9813's
+−16.47 ns came from the older SDC with all exceptions, so the two flow numbers
+are not comparable. Same-SDC A/B on the max-RC SPEF (jobs 10583/10584):
 
-## Extended checks (re-run on job 9813)
+| SDC | Netlist | SS 3.0 V setup | SS 4.5 V setup | TT setup |
+|---|---|---:|---:|---:|
+| Trimmed signoff | 9813 | −29.37 ns | −7.36 ns | +0.66 ns |
+| Trimmed signoff | **10571** | −24.88 ns | −4.57 ns | +2.64 ns |
+| All 32 exceptions restored | 9813 | −16.43 ns | +1.01 ns | +6.78 ns |
+| All 32 exceptions restored | **10571** | −17.64 ns | +0.48 ns | +5.60 ns |
 
-Same recipes as the 8671 runs (jobs 9494–9498), adapted only for paths, all
-on `chipathon26`:
-
-| Check | Job | Result |
-|---|---|---|
-| **Bridged-GDS LVS**: Magic extraction from the bridged GDS (md5 `5e92a3db…`), std cells LEF-abstracted, netgen `-blackbox` vs `pnl/trouper_top.pnl.v` | 9839 | **Circuits match uniquely**, 41688 devices / 41692 nets on both sides |
-| …negative control: same recipe on a copy with an M1 VDD↔VSS short injected at x=800 µm, y[500,545] | 9840 | Fails as it must: "Ports VSS and VDD are electrically shorted", "Netlists do not match" |
-| **A40 tile seam trace**: swap the bridged A40 into `SSCS_2026_01` (snapshot `2026-09-07T1200Z`), XOR, then KLayout connectivity trace | 9841 | XOR: 0 polygons changed outside the A40 halo on any layer (cont…m5). Trace: all 12 checks pass, verdict PASS. Core VDD/VSS reach chip `A40_VDD`/shared VSS, VDD ≠ VSS, all 12 bridge stacks on-net, 25 signal pads checked with no rail short |
-| **Standalone `min_ff` hold STA**: `ff_n40C_3v60` liberty + min-RC SPEF + ODB, plus host-SPI GLS at that SDF (`MINIMUM`) | 9842 | Hold worst slack **+0.11 ns**, TNS 0 (8671: +0.12 ns). GLS at min_ff: PASS, 16/16 (same renamed-instance copy as job 9822; the 130 SDF "could not find net" warnings match 8671's run exactly) |
-| **SS at the raised rail**: `honest_sta.tcl` with max SPEF + signoff SDC v33 | 9844 | `ss_125C_3v00` control: WNS −16.43 ns / TNS −706.7 ns. **`ss_125C_4v50`: WNS +1.01 ns, TNS 0**, hold +0.89 ns (8671: +1.30 ns) |
-| **Bridge keepout on the routed DEF** | — | Zero signal M2–M5 wires in either bridge zone (a same-size mid-die control box finds 207 segments). VDD M5 north ring one segment `x[8.12, 1666.84]`, VSS M4 west ring one segment `y[1.68, 1107.68]` — identical to 8671 |
-
-Job 9842 prints `EXIT 1` because the script's last command `head`s a
-`sdf_annotate.log` that the harness never writes; the 8671 run has the same
-tail. Assembled-die device LVS of the full tile is integrator scope (Open
-Risk #53).
+Under the trimmed SDC 10571 is better than 9813 at every corner. With all
+exceptions restored it is ~1.2 ns worse at SS 3.0 V (+0.48 vs +1.01 ns at
+4.5 V) and SS TNS is ~3x worse (−2365 vs −707 ns), consistent with a fresh
+placement; not traced. The worst trimmed-SDC SS path is `rb_sf_cfg[2]` → ~35-gate
+shift/add cone → `u_tacc.blk_next[]`, a packet-active write-gated arc whose
+exception (`tacc_qs`, SDC line 311) is one of the trimmed ones. Cell sizing
+cannot close it. SS stays diagnostic under the TT-only target; recipe inputs
+are in `pd/ss_recheck_10571/` on NFS.
 
 ## Known gaps (carried, not signed off)
 
-- **SS setup** at `max_ss_125C_3v00`: −16.47 ns / −720.9 ns (8671:
-  −15.88 / −1181.5 ns). Context only under the #1/#40 voltage waiver.
+- **SS setup** −24.88 ns / −4768.5 ns under the trimmed SDC (−17.64 ns with all exceptions restored; see SS note). Context only, #1/#40/#69.
 - **Max slew / max cap**, flow STA (violating pins):
 
   | Corner | Max slew | Max cap |
   |---|---:|---:|
   | `nom_tt_025C_3v30` | 0 | 0 |
-  | `max_ff_n40C_3v60` | 0 | 1 |
-  | `max_ss_125C_3v00` | 7 | 3 |
+  | `max_ff_n40C_3v60` | 0 | 3 |
+  | `max_ss_125C_3v00` | 12 | 7 |
 
-  TT is clean (8671 had 4 / 1). The worst offender is still the `reg_bank`
-  SPI read mux: an `aoi211_1` on `Zpair_i[5][16]` readback, −0.0035 pF cap
-  at FF and −2.29 ns slew / −0.024 pF at SS. Other SS violators are a
-  `nor4_1` into `u_psram` state logic (−0.78 ns) and a `nor4_1` in the
-  read mux (−0.16 ns). Open Risk #82; not waived.
+  TT is clean. FF cap violations are small (worst −0.021 pF on `_46849_/ZN`,
+  next −0.003 pF); they are in the PSRAM/readback logic. SS is worse than 9813
+  (7/3 at SS, 1 at FF). Open Risk #82; not waived.
+- Assembled-die device LVS is integrator scope (Open Risk #53). Real-PSRAM
+  reset recovery and board I/O margins need bench confirmation.
 
 ## Contents
 
