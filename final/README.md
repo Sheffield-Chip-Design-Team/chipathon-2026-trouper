@@ -50,9 +50,11 @@ same parser run on a mid-die box of the same size finds signal M2/M3/M4 wires.
 ## GDS
 
 `gds/trouper_top.gds` is the job-10571 streamout with the 12 A40 power bridges
-inserted (`tools/build_a40_pdn_bridges.py`, SGE job 10576).
+inserted (`tools/build_a40_pdn_bridges.py`, SGE job 10586). The 12 Metal2
+bridge fingers are clamped to `PR_bndry`: the cell bbox is exactly (0,0)-(1675,1110) um
+and no layer has shapes outside the boundary (issue #101 review).
 
-**md5 of `gds/trouper_top.gds`: `f1bff44a608315b3b68472da73d436d0`**
+**md5 of `gds/trouper_top.gds`: `5a673fa9b711f85a73d2ae542dc23fa9`**
 
 `gds/`, `def/`, `nl/`, `pnl/` and `spice/` are Git LFS objects.
 
@@ -68,14 +70,14 @@ plus hold; SS is diagnostic only (Open Risks #1/#40, #69).
 | LVS (flow) | 0 errors |
 | XOR (GDS vs flow) | 0 differences |
 | PDN power-grid violations | 0; worst IR drop 3.19 mV (0.10 %) |
-| KLayout 63-table DRC (bridged GDS, job 10578) | 63/63 ran, 0 violations, guard PASS |
+| KLayout 63-table DRC (bridged GDS, job 10587) | 63/63 ran, 0 violations, guard PASS |
 | TT setup / hold | **+3.052 ns / +0.628 ns**, TNS 0; TT slew/cap violations 0 / 0 |
 | MCP scoped-exception audit (10577) | PASS, 6 groups synth + route; baseline re-approved |
-| Host-SPI post-route GLS/SDF, nom_tt (10579) | PASS, 16/16 |
-| Bridged-GDS LVS (10579) | Circuits match uniquely |
+| Host-SPI post-route GLS/SDF, nom_tt (10588) | PASS, 16/16 |
+| Bridged-GDS LVS (10588) | Circuits match uniquely |
 | …negative control (injected VDD↔VSS short) | Detected, as required |
 | Tile XOR vs `SSCS_2026_01` `2026-09-07T1200Z` | 0 polygons changed outside A40 halo |
-| Tile seam trace | 12/12 pass |
+| Tile seam trace (10588) | 12/12 pass |
 | `min_ff` hold STA + GLS (10580, diagnostic) | hold +0.13 ns; GLS PASS 16/16 |
 
 **MCP baseline.** Synthesis renamed anonymous cells, so the endpoint names in
