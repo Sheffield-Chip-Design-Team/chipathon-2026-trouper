@@ -57,3 +57,7 @@ ip/                     Third-party IPs (picorv32, AS/OCD SRAM macros, gf180mcu_
 ```
 
 Block-level P&R directories have been removed — synthesis is now hierarchical at the top level (`ol_mimo_rx_top`). Run outputs (`rtl-test/ol_*/runs/`) live on NFS and are referenced via symlinks; they are git-ignored.
+
+---
+
+Part of **[SHaRC](https://sheffield-chip-design-team.github.io/SHaRC/)**, the University of Sheffield's student-led chip design group.
