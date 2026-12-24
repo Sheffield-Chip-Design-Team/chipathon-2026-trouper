@@ -9,7 +9,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 SBY=${SBY:-sby}
 W=${RUN_DIR:-$ROOT/../gap_runs}/formal_review
-ALL="psram_pinmap:pass spi_e2e:pass reg_bank:pass array_sync:pass sc_count:pass dec_valid:pass remod_s1:pass glue_buf_active:xfail mcp_tacc:pass mcp_dec:pass mcp_sc:pass mcp_dec_negctl:negctl"
+ALL="psram_pinmap:pass spi_e2e:pass reg_bank:pass array_sync:pass sc_count:pass dec_valid:pass remod_s1:pass glue_buf_active:xfail mcp_tacc:pass mcp_dec:pass mcp_sc:pass mcp_dec_negctl:negctl mcp_sc_negctl:negctl mcp_tacc_negctl:negctl"
 rm -rf "$W"; mkdir -p "$W/formal/review/build" "$W/src"
 cp -r "$ROOT/src/." "$W/src/"; cp "$HERE"/*.sby "$HERE"/*.sv "$HERE"/gen.py "$W/formal/review/"
 cd "$W/formal/review" || exit 1
@@ -23,12 +23,16 @@ python3 gen.py $S/top/trouper_top.v build/array_acq_sync.v --module array_acq_sy
 python3 gen.py $S/combiner/training_acc.v build/t.v --inject mcp_tacc.inc.sv || exit 1
 sed -e 's/opA_a \* opA_b/{opA_a, opA_b}/' -e 's/opB_a \* opB_b/{opB_a, opB_b}/' build/t.v > build/training_acc_mcp.v
 [ "$(grep -c '{opA_a, opA_b}' build/training_acc_mcp.v)" -ge 1 ] || { echo "training_acc product text changed: update run.sh"; exit 1; }
+sed -e "s/localparam \[1:0\] TDM_WAIT = 2'd2;/localparam [1:0] TDM_WAIT = 2'd1;/" build/training_acc_mcp.v > build/training_acc_mcp_neg.v
+! cmp -s build/training_acc_mcp.v build/training_acc_mcp_neg.v || { echo "training_acc TDM_WAIT text changed: update run.sh"; exit 1; }
 python3 gen.py $S/decimator/sd_decimator_poly.v build/sd_decimator_poly_mcp.v --inject mcp_dec.inc.sv || exit 1
 sed -e "s/localparam \[1:0\] MAC_WAIT = 2'd2;/localparam [1:0] MAC_WAIT = 2'd1;/" build/sd_decimator_poly_mcp.v > build/sd_decimator_poly_mcp_neg.v
 ! cmp -s build/sd_decimator_poly_mcp.v build/sd_decimator_poly_mcp_neg.v || { echo "MAC_WAIT text changed: update run.sh"; exit 1; }
 python3 gen.py $S/frontend/sc_detector.v build/s.v --inject mcp_sc.inc.sv || exit 1
 sed -e 's/wire signed \[15:0\] tdm_mul = tdm_a_r \* tdm_b_r;/wire signed [15:0] tdm_mul = {tdm_a_r, tdm_b_r};/' build/s.v > build/sc_detector_mcp.v
 grep -q 'tdm_mul = {tdm_a_r, tdm_b_r}' build/sc_detector_mcp.v || { echo "sc_detector product text changed: update run.sh"; exit 1; }
+sed -e "s/localparam \[1:0\] TDM_WAIT = 2'd2;/localparam [1:0] TDM_WAIT = 2'd1;/" build/sc_detector_mcp.v > build/sc_detector_mcp_neg.v
+! cmp -s build/sc_detector_mcp.v build/sc_detector_mcp_neg.v || { echo "sc_detector TDM_WAIT text changed: update run.sh"; exit 1; }
 rc=0
 for e in $ALL; do
     p=${e%%:*}; want=${e##*:}

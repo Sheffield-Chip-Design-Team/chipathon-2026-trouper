@@ -1,4 +1,4 @@
-"""classify/io: pin-driven tests for mutants 305 306 507 508 513 518 (psram_ops TB + extended pin-only PSRAM model)."""
+"""classify/io: pin-driven tests for mutants 516 305 306 507 508 513 518 (psram_ops TB + extended pin-only PSRAM model)."""
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer, Edge
@@ -49,6 +49,17 @@ async def t_init_roundtrip(dut):
     got = await dbg_read(dut, 0xC000)
     dut._log.info(f"IOLOG roundtrip got={[hex(x) for x in got]}")
     assert got == PAT, f"debug readback mismatch: {[hex(x) for x in got]}"
+
+@cocotb.test()
+async def t_write_burst_length(dut):
+    """516: every burst the model sees while capture runs has exactly the right number of SCK pulses
+    (24 for a write). An extra or missing pulse still leaves the data intact in the model, so count bursts."""
+    await boot(dut)
+    t0, w0 = I(dut.u_psram.ntrunc), I(dut.u_psram.nwr)
+    await Timer(200_000, unit="ns")
+    t1, w1 = I(dut.u_psram.ntrunc), I(dut.u_psram.nwr)
+    assert w1 - w0 >= 50, f"only {w1 - w0} write bursts seen"
+    assert t1 == t0, f"{t1 - t0} of {w1 - w0} bursts have the wrong number of SCK pulses"
 
 @cocotb.test()
 async def t_trim_dbg(dut):
