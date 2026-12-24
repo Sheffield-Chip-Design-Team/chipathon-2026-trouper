@@ -1,0 +1,11 @@
+# sd_decimator_poly: HB1 and HB2 MAC operands are 3 clocks old at store.
+[options]
+mode prove
+depth 6
+[engines]
+smtbmc
+[script]
+read_verilog -formal -DR3FORMAL -DR3_PROVE sd_decimator_poly_mcp.v
+prep -top sd_decimator_poly
+[files]
+build/sd_decimator_poly_mcp.v

@@ -51,6 +51,9 @@ rtl-test/syn_mimo_per_module/out_remod_ef2/
 
 # SymbiYosys formal-proof run output (source .sby/.sv tracked; run dirs regenerable)
 formal/*/
+# formal/review holds sources (2026-12 gap review); its run output goes to $RUN_DIR
+!formal/review/
+formal/review/*/
 
 # Session continuation transcripts
 2026-*.txt
