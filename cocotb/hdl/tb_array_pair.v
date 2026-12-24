@@ -30,7 +30,7 @@
 `default_nettype none
 
 module tb_array_pair #(
-    parameter integer PSRAM_ADDR_BITS = 16
+    parameter integer PSRAM_ADDR_BITS = 23
 ) (
     input  wire        IQ_CLK,
     input  wire        RESETB,
@@ -133,7 +133,7 @@ endmodule
 // left dangling -- a floating input here would show up as an X inside the
 // decimator and quietly poison the acquisition being measured.
 module trouper_chip #(
-    parameter integer PSRAM_ADDR_BITS = 16
+    parameter integer PSRAM_ADDR_BITS = 23
 ) (
     input  wire        clk,
     input  wire        rst_n,
