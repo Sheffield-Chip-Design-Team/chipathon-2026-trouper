@@ -347,9 +347,9 @@ SPI overhead count against the one-symbol gap, only 512 µs at SF7/BW250.
 
 #### Raspberry Pi packet-triggered MRC
 
-Copy `tools/pi_packet_host.py`, `tools/pi_blind_host.py` and `tools/eig4.c` into
-the same Pi directory. The packet host imports the SPI and weight helpers and
-compiles `eig4.c` with `gcc` on first use. Use SPI0 CE0
+Copy `tools/pi_packet_host.py`, `tools/pi_blind_host.py`, `tools/eig4.c` and
+`tools/commit4.c` into the same Pi directory. The packet host imports the SPI and
+weight helpers and compiles the C files with `gcc` on first use. Use SPI0 CE0
 with SW0 up and no other register master. The recorded trials used the bench
 image built from the job 9813 RTL, with the MicroBlaze looping an 8192-sample
 SF7/BW250 recording (plus a 40000-sample gap and a little noise) through the
@@ -376,7 +376,17 @@ remaining before pulsing W_COMMIT. Linux scheduling can still delay the
 final SPI command. The host skips expired opportunities and checks the
 result of every commit. The sticky W_PENDING bit is ignored.
 
-**Eigenvector default** (Pi 3B, `isolcpus=3`, otherwise as below; limit 2.410 ms)
+For the eigenvector method the commit itself (read, solve, write, check,
+`W_COMMIT`) runs in `commit4.c`, on the SPI handle Python opened. Configuration,
+polling and logging stay in Python. `--commit python` runs the reference version:
+change that first, then mirror it in C. `test_pi_host.py` checks that both send
+the same SPI transactions.
+
+With `commit4.c` ([5-minute log](rf_results/pi_packet/arty9813_sf7_bw250_300s_ccommit.jsonl)):
+3,111 packets, none skipped, service time 1.311 ms median, 1.448 ms 99th
+percentile, 1.674 ms maximum.
+
+**Eigenvector default, Python commit path** (Pi 3B, `isolcpus=3`, otherwise as below; limit 2.410 ms)
 
 | Solver | Run | Observed packets | Skipped commits | Median / 99th / max service time |
 |---|---|---:|---:|---|
