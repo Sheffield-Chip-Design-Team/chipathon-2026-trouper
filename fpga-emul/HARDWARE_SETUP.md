@@ -321,7 +321,8 @@ Notes:
 Run from `fpga-emul/` on the Pi. The default target is the Arty at 8 MHz.
 For taped-out A40 use the second command, which limits SPI to 2 MHz.
 Both use SPI0 CE0. A40 drives MISO continuously, so isolate that line
-from other SPI devices. Cold-start the PSRAM and chip together after reset.
+from other SPI devices (the board plan puts Trouper on SPI1, which these hosts
+do not yet open). Cold-start the PSRAM and chip together after reset.
 
 ```sh
 python3 tools/pi_blind_host.py --target arty --poll spi --lag 2

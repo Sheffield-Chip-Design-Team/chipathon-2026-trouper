@@ -204,7 +204,7 @@ decimated IQ capture + replay buffer"]
 | AFE control / config | External board or companion-system logic | SX1257_1–4 | Reset, mode, frequency, gain programming outside Trouper RTL | board-defined |
 | ΣΔ re-mod A | ASIC | SX1302 Radio A | 1-bit I+Q sigma-delta | 32 MS/s |
 | PSRAM QSPI | Trouper `psram_buf_ctrl` or a future firmware-managed external-memory mode | APS6404L (ext.) | replay buffer or firmware-managed off-chip RAM | 32 MHz QPI |
-| Host SPI | RPi SPI0 CS1 | Trouper SPI slave | Dedicated host register access and debug | 2 MHz |
+| Host SPI | RPi SPI1 (own bus) | Trouper SPI slave | Dedicated host register access and debug | 2 MHz |
 | SX1302 SPI | RPi SPI0 CS0 | SX1302 | SX1302 HAL (packets, config) | 10 MHz |
 
 ### SX1257 → ASIC (RX, per antenna)
@@ -230,7 +230,7 @@ decimated IQ capture + replay buffer"]
 | `SPI_MOSI` | Host-driven register writes and debug commands into the ASIC SPI slave |
 | `SPI_MISO` | ASIC status/config readback from the SPI slave |
 | `SPI_SCK` | Host-driven SPI clock for host↔ASIC register access |
-| `HOST_CS` | RPi SPI0 CS1 → ASIC chip select |
+| `HOST_CS` | RPi SPI1 CE0 → ASIC chip select |
 
 
 ### SX1257 board-level pin dispositions (not ASIC pads)
@@ -249,10 +249,16 @@ The following SX1257 pins require a PCB-level decision; none connect to ASIC pad
 
 ### RPi → ASIC (host register access + debug)
 
+Trouper has its own SPI bus, because it drives `SPI_MISO` even when deselected
+(issue #71). The SX1302 stays on SPI0. On a Raspberry Pi 3B, SPI1 is MOSI
+GPIO20, MISO GPIO19, SCLK GPIO21 and CE0 GPIO18 (`dtoverlay=spi1-1cs`); GPIO19–21
+are also the I2S pins. **Planned, not yet tested:** the bench and the Pi hosts
+still use SPI0.
+
 | Signal | Direction | Description |
 | --- | --- | --- |
-| `HOST_CS` | RPi → ASIC | SPI0 CS1 — active low |
-| `SPI_SCK` | RPi → ASIC | Shared SPI clock |
+| `HOST_CS` | RPi → ASIC | SPI1 CE0 — active low |
+| `SPI_SCK` | RPi → ASIC | SPI1 clock |
 | `SPI_MOSI` | RPi → ASIC | Register writes and debug commands |
 | `SPI_MISO` | ASIC → RPi | Status register readback |
 | `IRQ_OUT` | ASIC → RPi | Interrupt: packet ready, preamble lock (dedicated pad) |
@@ -291,7 +297,7 @@ The RX signal path relies on precise scaling and saturation logic to maintain si
 | IQ_CLK | 1 | ASIC core clock = SX1257_1 `CLK_OUT`; all SX1257 XTB inputs use the common TCXO fanout reference |
 | SX1302 Radio A I+Q | 2 | ΣΔ re-mod stream (MRC output) |
 | SPI MOSI / MISO / SCK | 3 | Host↔ASIC SPI slave interface |
-| HOST_CS | 1 | RPi SPI0 CS1 for the Trouper host SPI slave |
+| HOST_CS | 1 | RPi SPI1 CE0 for the Trouper host SPI slave |
 | RESETB | 1 | Active-low chip reset |
 | PSRAM SCK / CE_N | 2 | APS6404L serial clock and active-low chip enable |
 | IRQ_OUT | 1 | Dedicated level-high interrupt to host RPi |
