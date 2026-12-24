@@ -27,7 +27,7 @@ any specific timing/behavior claim here for a real bring-up session.
 | SX1257 RF front-end | 4 | 1-bit ΣΔ IQ in (`IQ_DATA_I/Q[0:3]`), shared `IQ_CLK` | Consumes the RX bitstreams; does **not** configure the SX1257s (external SPI, outside Trouper RTL) |
 | SX1302 LoRa baseband | 1 | 1-bit ΣΔ IQ out (`REMOD_A_I/Q`) | Produces the MRC-combined (or bypass) re-modulated stream; Trouper never talks to SX1302 over SPI |
 | APS6404L PSRAM | 1 | QPI (`PSRAM_SCK`/`PSRAM_CE_N`/`PSRAM_SIO[3:0]`) | Owns and sequences the PSRAM protocol itself (`psram_buf_ctrl`) — firmware only flips `PSRAM_CTRL.PSRAM_EN` and polls `INIT_DONE`, it never speaks QPI directly |
-| Host RPi | 1 | Dedicated SPI slave (`HOST_CS`/`SPI_SCK`/`SPI_MOSI`/`SPI_MISO`), `IRQ_OUT` | Primary bring-up and register-access path; this guide's SPI recipes assume the host is the RPi |
+| Host RPi | 1 | SPI slave on its own bus, RPi SPI1 (`HOST_CS`/`SPI_SCK`/`SPI_MOSI`/`SPI_MISO`), `IRQ_OUT` | Primary bring-up and register-access path; this guide's SPI recipes assume the host is the RPi |
 | PCB clocking | 1 | TCXO fanout → `XTB` ×4; SX1257_1 `CLK_OUT` → Trouper `IQ_CLK` + SX1302 | Frozen source-synchronous topology: the TCXO reference frequency-locks all four front-ends, while SX1257_1 `CLK_OUT` clocks the ASIC and SX1302 Radio A |
 
 Full pad-by-pad list, direction, and electrical notes: [Pinout](../planning/Pinout.md).

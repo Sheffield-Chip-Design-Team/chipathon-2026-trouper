@@ -14,7 +14,7 @@ Hardware fixes are tracked in separate `next-silicon` issues.
 
 | Item | Problem | Rule |
 |---|---|---|
-| [#71](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/71) | `SPI_MISO` is driven even when deselected | Give Trouper its own SPI bus, or buffer MISO with a tri-state gated by `HOST_CS` |
+| [#71](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/71) | `SPI_MISO` is driven even when deselected | Give Trouper its own SPI bus (planned: RPi SPI1, untested). Fallback: buffer MISO with a tri-state gated by `HOST_CS` |
 | [#72](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/72) | `RESETB` is not synchronised | Release it 3.3 to 14.8 ns after a rising `IQ_CLK` edge (typical corner) or with the clock stopped. Hold `HOST_CS` high during reset |
 | PSRAM reset | A chip-only reset can leave the PSRAM in QPI mode. The recovery added in [PR #65](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/pull/65) is not in A40 | Power-cycle the PSRAM with the chip. Wait at least 150 µs before enabling it |
 
