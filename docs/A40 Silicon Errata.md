@@ -1,0 +1,62 @@
+# A40 (Trouper) silicon errata
+
+Applies to the taped-out revision: P&R job 9813, tag `tapeout-a40-9813`.
+Findings come from pre-silicon review and simulation. Nothing here has been
+measured on fabricated parts yet. Issue numbers refer to
+[GitHub issues](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues),
+which hold the reproduction steps and figures.
+
+Closing an issue means the work on A40 is finished (for example a verified host
+workaround). The behaviour stays in the silicon, so it stays in this list.
+Hardware fixes are tracked in separate `next-silicon` issues.
+
+## Board rules
+
+| Item | Problem | Rule |
+|---|---|---|
+| [#71](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/71) | `SPI_MISO` is driven even when deselected | Give Trouper its own SPI bus, or buffer MISO with a tri-state gated by `HOST_CS` |
+| [#72](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/72) | `RESETB` is not synchronised | Release it 3.3 to 14.8 ns after a rising `IQ_CLK` edge (typical corner) or with the clock stopped. Hold `HOST_CS` high during reset |
+| PSRAM reset | A chip-only reset can leave the PSRAM in QPI mode. The recovery added in [PR #65](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/pull/65) is not in A40 | Power-cycle the PSRAM with the chip. Wait at least 150 µs before enabling it |
+
+## Host software rules
+
+| Item | Problem | Rule | Pi hosts |
+|---|---|---|---|
+| [#73](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/73) | A `W_COMMIT` landing outside its packet locks out the next packet's weights | Commit only while the same packet is waiting for weights. Never commit after a noise window | Guarded in `pi_packet_host.py`. `pi_blind_host.py` never commits |
+| [#74](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/74) | Formal proofs miss a possible PSRAM debug collision (`DBG_BUSY` stuck) | Use PSRAM debug access only under `RX_HOLD` | Neither host uses it |
+| [#75](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/75) | `W_PENDING`, `NOISE_READY` and `W_WR_REJECTED` can read wrong | Use `PACKET_PHASE == 2 && !W_VALID`. Check lock and packet state after a noise read. Read weights back | `W_PENDING` ignored, weights read back. No noise windows |
+| [#76](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/76) | SPI burst address stops at `0x76` and `0x79` in both directions | Never burst across them | Split automatically |
+| [#77](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/77) | `PSRAM_RD_TRIM` 5 and 6 overrun the sample slot. One capture is lost at each replayed packet end | Trim 0 to 4. The lost sample has no workaround | Trim limit enforced |
+| [#78](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/78) | Out-of-range `SF_CFG` and `SC_THR` are accepted | `SF_CFG` 7 to 12, `SC_THR` at most `0x0FFF`, change under `RX_HOLD` | Enforced |
+| [#79](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/79) | SPI reads are not synchronised and multi-byte values have no snapshot | Read changing status twice and compare. Read multi-byte values only when their source is stopped | Status confirm-read |
+| [#80](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/80) | Detector, replay and accumulator limits (overlapping packets, `REPLAY_BACKDATE=3`, `SC_ANT_SEL=2`, near-guard noise) | `SC_HITS_REQ=2`, `REPLAY_BACKDATE=1`, keep accumulator headroom | Partial: saturated blocks are dropped |
+| [#81](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/81) | Documents disagree with the RTL, including `RX_HOLD` release, weight conjugation and combiner headroom | Release `RX_HOLD` after configuration. Scale weights | Done |
+
+`fpga-emul/sw/main.c` (FPGA bench firmware) and `firmware/picorv32/main.c`
+(legacy, the chip has no CPU) do **not** implement the #73 guard. Do not reuse
+their commit path as a silicon driver.
+
+## Physical limits
+
+| Item | Problem | Current position |
+|---|---|---|
+| [#68](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/68) | Sign-off SDC gave multicycle budget to single-cycle paths, so sign-off slack overstates margin | CIC path passes typical and fails SS 125 °C. Some paths still need classification |
+| [#69](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/69) | Supply enters at one corner. About 93 mV total drop and current density above the 125 °C limit | Low concern for room-temperature bench use. Measure supply and current |
+| [#70](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/70) | 32 MHz is not met at slow corners | Characterise on silicon. The clock is fixed by the RF front end |
+
+## Hardware follow-ups
+
+| A40 erratum | Next silicon |
+|---|---|
+| #73 | [#83](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/83) |
+| #76 | [#84](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/84) |
+| #78 | [#85](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/85) |
+
+## Verification of the Pi host rules
+
+* `fpga-emul/tools/test_pi_host.py`: unit tests against a simulated SPI device.
+* `cocotb/tests/test_pi_blind_host.py`: the blind host driving the taped-out RTL
+  over SPI. From `cocotb/blind_mode`:
+  `make COCOTB_TEST_MODULES=test_pi_blind_host`.
+* Packet host on a Raspberry Pi 3B with the job 9813 RTL on an Arty A7:
+  see `fpga-emul/HARDWARE_SETUP.md`, "Raspberry Pi packet-triggered MRC".
