@@ -1,0 +1,18 @@
+# array_acq_sync (module inside trouper_top.v, extracted by gen.py): drive/release causes,
+# peer pulse is a one-shot on a synchronised falling edge.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+cover: mode cover
+depth 15
+[engines]
+smtbmc
+[script]
+read_verilog -sv array_acq_sync.v
+read_verilog -sv -formal aas_fv.sv
+prep -top aas_fv
+[files]
+build/array_acq_sync.v
+aas_fv.sv
