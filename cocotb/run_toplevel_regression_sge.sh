@@ -110,7 +110,7 @@ else
         xfail)   SELECTED="$SELECTED $SUITES_XFAIL" ;;
         padring) SELECTED="$SELECTED $SUITES_PADRING" ;;
         gap)     SELECTED="$SELECTED $SUITES_GAP" ;;
-        all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING" ;;
+        all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING $SUITES_GAP" ;;
         *) echo "unknown group '$g' (want: core, capture, xfail, padring, gap, all)"; exit 2 ;;
         esac
     done

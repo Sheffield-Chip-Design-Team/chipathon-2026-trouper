@@ -23,13 +23,13 @@ Hardware fixes are tracked in separate `next-silicon` issues.
 | Item | Problem | Rule | Pi hosts |
 |---|---|---|---|
 | [#73](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/73) | A `W_COMMIT` landing outside its packet locks out the next packet's weights | Commit only while the same packet is waiting for weights. Never commit after a noise window | Guarded in `pi_packet_host.py`. `pi_blind_host.py` never commits |
-| [#74](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/74) | Formal proofs miss a possible PSRAM debug collision (`DBG_BUSY` stuck) | Use PSRAM debug access only under `RX_HOLD`. Do not write `PSRAM_EN` around a packet end | Neither host uses it |
+| [#74](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/74) | A PSRAM debug access across a packet start may leave `DBG_BUSY` stuck (formal only); `PSRAM_EN` is writable for 2 clocks at packet end | Use PSRAM debug access only under `RX_HOLD`. Do not write `PSRAM_EN` around a packet end | Neither host uses it |
 | [#75](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/75) | `W_PENDING`, `NOISE_READY` and `W_WR_REJECTED` can read wrong | Use `PACKET_PHASE == 2 && !W_VALID`. Check lock and packet state after a noise read. Read weights back | `W_PENDING` ignored, weights read back. No noise windows |
 | [#76](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/76) | SPI burst address stops at `0x76` and `0x79` in both directions | Never burst across them | Split automatically |
 | [#77](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/77) | `PSRAM_RD_TRIM` 5 and 6 overrun the sample slot. One capture is lost at each replayed packet end | Trim 0 to 4. The lost sample has no workaround | Trim limit enforced |
 | [#78](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/78) | Out-of-range `SF_CFG` and `SC_THR` are accepted | `SF_CFG` 7 to 12, `SC_THR` at most `0x0FFF`, change under `RX_HOLD` | Enforced |
 | [#79](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/79) | SPI reads are not synchronised and multi-byte values have no snapshot | Read changing status twice and compare. Read multi-byte values only when their source is stopped | Status confirm-read |
-| [#80](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/80) | Detector, replay and accumulator limits (overlapping packets, `REPLAY_BACKDATE=3`, `SC_ANT_SEL=2`, near-guard noise) | `SC_HITS_REQ=2`, `REPLAY_BACKDATE=1`, keep accumulator headroom | Partial: saturated blocks are dropped |
+| [#80](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/80) | Detector, replay and accumulator limits (overlapping packets, `REPLAY_BACKDATE=3`, `SC_ANT_SEL=2`, near-guard noise) | `SC_HITS_REQ=2`, `REPLAY_BACKDATE=1`, keep accumulator headroom. Overlapping packets have no workaround | Partial: saturated blocks are dropped |
 | [#81](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/81) | Bring-up rules the earlier documents got wrong: `RX_HOLD` release, weight conjugation and combiner headroom | Release `RX_HOLD` after configuration. Scale weights | Done |
 
 `fpga-emul/sw/main.c` (FPGA bench firmware) and `firmware/picorv32/main.c`
@@ -49,8 +49,13 @@ their commit path as a silicon driver.
 | A40 erratum | Next silicon |
 |---|---|
 | #73 | [#83](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/83) |
+| #74 | [#92](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/92) |
+| #75 | [#93](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/93) |
 | #76 | [#84](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/84) |
 | #78 | [#85](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/85) |
+| #77 | [#94](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/94) |
+| #79 | [#95](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/95) |
+| #80 | [#96](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/96) |
 
 ## Verification of the Pi host rules
 
