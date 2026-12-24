@@ -1,6 +1,7 @@
 """Hardware-independent errata tests for the Pi blind host."""
 import io
 import json
+import shutil
 import sys
 from types import SimpleNamespace
 
@@ -245,9 +246,9 @@ def test_packet_commit(chip, monkeypatch, fault):
     spi.mem[0x2C] = 1
     lock = chip.rd(0x2C, 4)
     if fault == "new_lock":
-        spi.responses[0x2C] = [1, 2]
+        spi.responses[0x2C] = [2]
     if fault == "idle":
-        spi.responses[0x1C] = [0x35, 0x35, 0x30, 0x30]
+        spi.responses[0x1C] = [0x30, 0x30]
     if fault == "replay":
         spi.mem[0x71] = 0x9B
     if fault == "rejected":
@@ -269,3 +270,49 @@ def test_packet_commit(chip, monkeypatch, fault):
     row = packet.commit(chip, lock, 0, 256)
     assert row["committed"] == (fault == "none")
     assert spi.calls.count([0x1E, 1]) == int(fault == "none")
+
+
+def z_window(z):
+    out = b""
+    for k, l in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
+        out += b"".join(int(round(v)).to_bytes(3, "big", signed=True)
+                        for v in (z[k, l].real, z[k, l].imag))
+    return out + b"".join(int(round(z[k, k].real)).to_bytes(3, "big") for k in range(4))
+
+
+def weights_as_complex(w):
+    a = np.frombuffer(bytes(w), dtype=">i2").reshape(4, 2)
+    return a[:, 0] + 1j * a[:, 1]
+
+
+@pytest.mark.parametrize("fade", [1.0, 0.01])
+def test_packet_eigenvector(fade):
+    import pi_packet_host as packet
+    rng = np.random.default_rng(3)
+    for _ in range(100):
+        h = rng.normal(size=4) + 1j * rng.normal(size=4)
+        h[0] *= fade  # antenna 0 deep fade
+        z = 2e5 * np.outer(h, h.conj()) + 1e3 * np.eye(4)
+        w = weights_as_complex(packet.eigen_weights(z_window(z)))
+        # Combiner computes sum(w*x): perfect MRC gives |w.h| = |w||h|.
+        assert abs(np.dot(w, h)) / (np.linalg.norm(w) * np.linalg.norm(h)) > 0.999
+    assert packet.eigen_weights(bytes(48)) is None
+    assert packet.eigen_weights(bytes.fromhex("7fffff") + bytes(41) + bytes([1, 0, 0, 1])[:4]) is None
+
+
+@pytest.mark.skipif(not shutil.which("gcc"), reason="needs gcc")
+def test_c_matches_python(tmp_path):
+    import pi_packet_host as packet
+    solve = packet.build_eigen(lib=tmp_path / "eig4.so")
+    rng = np.random.default_rng(5)
+    for _ in range(500):
+        h = rng.normal(size=(4, 2)) @ [1, 1j]
+        h[0] *= rng.choice([1, 0.01])
+        n = rng.normal(size=(4, 4, 2)) @ [1, 1j]
+        z = 10 ** rng.uniform(2, 5) * (np.outer(h, h.conj()) + 0.1 * n @ n.conj().T)
+        raw = z_window(np.clip(z.real, -8e6, 8e6) + 1j * np.clip(z.imag, -8e6, 8e6))
+        a = weights_as_complex(solve(raw))
+        b = weights_as_complex(packet.eigen_weights(raw))
+        assert np.max(np.abs(a - b)) <= 1.5
+    for bad in (bytes(48), bytes.fromhex("800000") + bytes(45), bytes(45) + b"\xff" * 3):
+        assert solve(bad) is None and packet.eigen_weights(bad) is None

@@ -347,8 +347,9 @@ SPI overhead count against the one-symbol gap, only 512 µs at SF7/BW250.
 
 #### Raspberry Pi packet-triggered MRC
 
-Copy both `tools/pi_packet_host.py` and `tools/pi_blind_host.py` into the same
-Pi directory. The packet host imports the SPI and weight helpers. Use SPI0 CE0
+Copy `tools/pi_packet_host.py`, `tools/pi_blind_host.py` and `tools/eig4.c` into
+the same Pi directory. The packet host imports the SPI and weight helpers and
+compiles `eig4.c` with `gcc` on first use. Use SPI0 CE0
 with SW0 up and no other register master. The recorded trials used the bench
 image built from the job 9813 RTL, with the MicroBlaze looping an 8192-sample
 SF7/BW250 recording (plus a 40000-sample gap and a little noise) through the
@@ -365,14 +366,28 @@ backdate and 1500 samples of replay margin. It leaves this profile loaded
 with RX_HOLD asserted at exit. A40 requires a cold start with PSRAM.
 
 The Pi follows the acquisition-to-training-complete transition and uses
-SC_LOCK_SNAP to identify the packet. It reads Z00 and Z01/Z02/Z03, using
-antenna 0 as the reference. A deep fade on that antenna can degrade this
-estimator. It checks shadow readback, phase, lock, replay state and time
+SC_LOCK_SNAP to identify the packet. By default it reads all of Z and takes the
+principal eigenvector (`--method eigvec`, solved in `eig4.c`). `--method row`
+uses antenna 0's row instead: less work, but a deep fade on that antenna
+degrades every weight. The host runs on the isolated CPU if `isolcpus` is set
+(`--cpu` overrides). Without `gcc` the eigenvector is solved in Python, which is
+too slow for SF7/BW250. It checks shadow readback, phase, lock, replay state and time
 remaining before pulsing W_COMMIT. Linux scheduling can still delay the
 final SPI command. The host skips expired opportunities and checks the
 result of every commit. The sticky W_PENDING bit is ignored.
 
-**Packet replay results on the Pi 3B and Arty A7-100T** (job 9813 RTL,
+**Eigenvector default** (Pi 3B, `isolcpus=3`, otherwise as below; limit 2.410 ms)
+
+| Solver | Run | Observed packets | Skipped commits | Median / 99th / max service time |
+|---|---|---:|---:|---|
+| Python | 60 s | 622 | 14 | 2.272 / 2.390 / 2.446 ms |
+| C | [5 minutes](rf_results/pi_packet/arty9813_sf7_bw250_300s_eigvec.jsonl) | 3,112 | 0 | 1.755 / 1.918 / 2.136 ms |
+| Row method, pinned | 60 s | 622 | 0 | 1.907 / 2.123 / 2.338 ms |
+
+The repeated stimulus is a clean recording, so eigenvector and row weights agree
+almost exactly there. These runs show timing only, not a combining-gain benefit.
+
+**Earlier row-method results on the Pi 3B and Arty A7-100T** (job 9813 RTL,
 SF7/BW250, 2 MHz SPI, standard Linux scheduling)
 
 | Run log | Observed packets | Verified commits with replay active | Skipped commits | Median service time |

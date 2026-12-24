@@ -126,3 +126,4 @@ rtl-test/gl_item54_inputs/
 rtl-test/syn_mimo_per_module/out_*/
 sim/gf180_xyce_stdcell_smoke.*
 !sim/gf180_xyce_stdcell_smoke.cir
+fpga-emul/tools/*.so

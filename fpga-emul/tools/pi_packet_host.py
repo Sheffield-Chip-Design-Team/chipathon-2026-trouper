@@ -5,8 +5,13 @@ Use SW0 up on the Arty. The default profile matches the job 9813 SF7/BW250
 replay loop. Start from cold reset on silicon. Leaves RX_HOLD asserted on exit.
 """
 import argparse
+import ctypes
 import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 from pi_blind_host import Chip, REG, FS, _to_w, s24
 
@@ -73,7 +78,50 @@ def reference_weights(row, diag):
     return _to_w([complex(energy)] + [complex(i, -q) for i, q in zip(parts[::2], parts[1::2])])
 
 
-def commit(chip, lock, last_training_ns, symbol_samples):
+def eigen_weights(raw):
+    """Principal eigenvector of Z from the 0x40-0x6F window (Z[k,l] = x_k*conj(x_l)).
+
+    Plain Python: NumPy's per-call overhead dominates 4x4 maths on a Pi 3.
+    Returns None for an empty or saturated matrix.
+    """
+    rail = (0x7FFFFF, -0x800000)
+    off = [int.from_bytes(raw[i:i+3], "big", signed=True) for i in range(0, 36, 3)]
+    d0, d1, d2, d3 = diag = [int.from_bytes(raw[i:i+3], "big") for i in range(36, 48, 3)]
+    if not any(diag) or 0xFFFFFF in diag or any(v in rail for v in off):
+        return None
+    b, c, d, e, f, g = [complex(off[i], off[i+1]) for i in range(0, 12, 2)]
+    bc, cc, dc = b.conjugate(), c.conjugate(), d.conjugate()
+    ec, fc, gc = e.conjugate(), f.conjugate(), g.conjugate()
+    # Start on the strongest antenna's column, so a faded antenna costs nothing.
+    w, x, y, z = ((d0, bc, cc, dc), (b, d1, ec, fc),
+                  (c, e, d2, gc), (d, f, g, d3))[diag.index(max(diag))]
+    m = min(diag)  # shift by min(diag): removes the common noise floor
+    d0, d1, d2, d3 = d0 - m, d1 - m, d2 - m, d3 - m
+    # No rescaling needed: 7 steps of 24-bit values stay far inside a float.
+    for _ in range(7):
+        w, x, y, z = (d0*w + b*x + c*y + d*z, bc*w + d1*x + e*y + f*z,
+                      cc*w + ec*x + d2*y + g*z, dc*w + fc*x + gc*y + d3*z)
+    return _to_w([w, x, y, z])
+
+
+def build_eigen(src=Path(__file__).with_name("eig4.c"), lib=None):
+    """Compile eig4.c (if stale) and return a drop-in for eigen_weights()."""
+    lib = lib or src.with_suffix(".so")
+    if not lib.exists() or lib.stat().st_mtime < src.stat().st_mtime:
+        subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-o", str(lib), str(src), "-lm"],
+                       check=True)
+    fn = ctypes.CDLL(str(lib.resolve())).eig4_weights
+    out = (ctypes.c_uint8 * 16)()
+    return lambda raw: list(out) if fn(raw, out) else None
+
+
+def read_weights(chip, method, solve=None):
+    if method == "eigvec":
+        return (solve or eigen_weights)(chip.rd(REG["Z"], 48))
+    return reference_weights(chip.rd(REG["Z"], 18), chip.rd(0x64, 3))
+
+
+def commit(chip, lock, last_training_ns, symbol_samples, method="eigvec", solve=None):
     """Only accept the transition observed from phase 1 on this same lock."""
     # FSM expires at window + 5 symbols. Replay starts 1500 samples after
     # training. Use the last pre-completion observation, even if Linux stalled.
@@ -92,13 +140,13 @@ def commit(chip, lock, last_training_ns, symbol_samples):
     result["n_acc"] = n
     if not 0 < n <= 8 * symbol_samples:
         return skip("invalid count")
-    weights = reference_weights(chip.rd(REG["Z"], 18), chip.rd(0x64, 3))
+    weights = read_weights(chip, method, solve)
     if weights is None:
-        return skip("empty or saturated reference")
-    if (chip.rd(LOCK_SNAP, 4) != lock or
-            chip.confirmed(REG["PACKET"]) & STATUS_MASK != WAITING or
-            time.monotonic_ns() >= deadline):
-        return skip("late or stale before write")
+        return skip("empty or saturated covariance")
+    if time.monotonic_ns() >= deadline:
+        return skip("late before write")
+    # Shadow bytes do nothing until W_COMMIT, so the lock and packet state are
+    # checked once, after the write, immediately before the pulse.
     chip.wr(REG["W"], *weights)
     chip.verify(REG["W"], *weights)
     if not ready_to_commit(chip, lock):
@@ -120,7 +168,7 @@ def commit(chip, lock, last_training_ns, symbol_samples):
     return result
 
 
-def receive(chip, symbol_samples, seconds):
+def receive(chip, symbol_samples, seconds, method="eigvec", solve=None):
     end = time.monotonic() + seconds
     lock = None
     while time.monotonic() < end:
@@ -132,7 +180,7 @@ def receive(chip, symbol_samples, seconds):
             last_training_ns = before
         elif lock is not None:
             if state == WAITING:
-                result = commit(chip, lock, last_training_ns, symbol_samples)
+                result = commit(chip, lock, last_training_ns, symbol_samples, method, solve)
             else:
                 result = dict(lock=int.from_bytes(lock, "big"), committed=False, status=state)
             if result["committed"]:
@@ -153,17 +201,36 @@ def main():
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--sf", type=int, choices=range(7, 13), default=7)
     parser.add_argument("--bw", type=int, choices=(125, 250), default=250)
+    parser.add_argument("--method", choices=("eigvec", "row"), default="eigvec",
+                        help="weights from the eigenvector of Z, or from antenna 0's row (faster)")
+    parser.add_argument("--cpu", type=int, help="CPU to run on (default: the isolated one, if any)")
     args = parser.parse_args()
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
     samples = (1 << args.sf) * (FS // (args.bw * 1000))
+    cpu = args.cpu
+    if cpu is None:
+        try:
+            with open("/sys/devices/system/cpu/isolated") as f:
+                cpu = int(f.read().replace("-", ",").split(",")[0])
+        except (OSError, ValueError):
+            pass
+    if cpu is not None:
+        os.sched_setaffinity(0, {cpu})
+    solve = None
+    if args.method == "eigvec":
+        try:
+            solve = build_eigen()
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"eig4.c not built ({error}): using Python, expect missed commits at SF7",
+                  file=sys.stderr)
     chip = Chip(2_000_000)
     total = commits = replay = 0
     try:
         chip.verify(REG["CHIP_ID"], 0xA7)
         configure(chip, args.sf, args.bw)
         try:
-            for row in receive(chip, samples, args.seconds):
+            for row in receive(chip, samples, args.seconds, args.method, solve):
                 print(json.dumps(row), flush=True)
                 total += 1
                 commits += row["committed"]
