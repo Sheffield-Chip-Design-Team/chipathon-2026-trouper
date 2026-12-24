@@ -12,7 +12,7 @@ Four things are checked here:
      correctly regardless of the clock-phase alignment of the reset release
      (regression coverage for Open Risks item 26, closed 2026-07-02).
   2. There is no on-chip wait enforcing the APS6404L's tPU (>=150 us) between
-     power-up and the first PSRAM command -- `init_start` is a register-bit
+     power-up and the first RSTEN command -- `init_start` is a register-bit
      level, not a firmware-timed pulse. This test demonstrates the gap
      numerically rather than assuming it.
   3. The RST(0x99) -> Enter-QPI(0x35) gap inside QE_INIT must clear the
@@ -102,7 +102,7 @@ async def test_psram_init_has_no_tpu_wait(dut):
     Firmware writes PSRAM_CTRL[0]=1 as its very first action after reset
     (the worst case a real bring-up sequence could hit if the host does not
     itself wait out tPU). This test measures how long after RESETB release
-    the controller actually asserts PSRAM CE# for the first QPI Exit command.
+    the controller actually asserts PSRAM CE# for the first RSTEN command.
 
     The assertion documents the *absence* of a guard: elapsed time is only a
     couple of SPI-transaction widths, several orders of magnitude below the
@@ -118,11 +118,13 @@ async def test_psram_init_has_no_tpu_wait(dut):
     reset_release_ns = get_sim_time(unit="ns")
 
     # Fire the PSRAM-enable write immediately -- no host-side tPU wait.
-    # Watch concurrently: reg_bank may capture the write before SPI returns.
-    writer = cocotb.start_soon(spi_write(dut, 0x70, 0x01))
+    # init_start only takes effect once reg_bank captures the write (i.e.
+    # after the SPI transaction completes), so the CE# falling edge cannot
+    # occur until after spi_write() returns -- no need to race it.
+    await spi_write(dut, 0x70, 0x01)
+
     await FallingEdge(dut.u_dut.u_psram.ce_n)
     ce_fall_ns = get_sim_time(unit="ns")
-    await writer
     elapsed_ns = ce_fall_ns - reset_release_ns
 
     dut._log.info(
@@ -147,8 +149,10 @@ async def test_qe_init_trst_margin(dut):
     """
     Measures the real RST->Enter-QPI CE# high duration inside psram_buf_ctrl's
     QE_INIT sequence and checks it against the APS6404L's tRST >= 50 ns.
-    QE_INIT issues QPI Exit followed by three SPI commands (RSTEN, RST,
-    Enter QPI). The tRST gap is between the third and fourth CE# pulses.
+    QE_INIT issues three back-to-back SPI-mode commands (RSTEN, RST, Enter
+    QPI) as three CE#-low pulses; the gap that matters for tRST is the CE#
+    -high dwell between the *second* pulse (RST, 0x99) and the *third*
+    (Enter QPI, 0x35).
     """
     await _start_clock(dut)
     await _idle_inputs(dut)
@@ -160,11 +164,10 @@ async def test_qe_init_trst_margin(dut):
 
     # Wait for reset of QE_INIT logic to settle, then trigger init.
     await Timer(2 * CLK_NS, unit="ns")
-    # Observe while SPI is in flight: initialization can start before the
-    # host transaction returns.
-    writer = cocotb.start_soon(spi_write(dut, 0x70, 0x01))
+    await spi_write(dut, 0x70, 0x01)
 
-    # Collect four complete command pulses (Exit QPI, RSTEN, RST, Enter QPI).
+    # Collect CE# edge timestamps until we have seen 3 low pulses (6 edges:
+    # fall,rise,fall,rise,fall,rise).
     edges = []
     prev = int(ce_n.value)
     for _ in range(20000):
@@ -173,18 +176,19 @@ async def test_qe_init_trst_margin(dut):
         if cur != prev:
             edges.append((get_sim_time(unit="ns"), cur))
             prev = cur
-        if len(edges) >= 8:
+        if len(edges) >= 6:
             break
-    await writer
 
-    assert len(edges) >= 8, (
+    assert len(edges) >= 6, (
         f"only saw {len(edges)} PSRAM CE# edges during QE_INIT -- expected "
-        f"4 full command pulses (Exit QPI, RSTEN, RST, Enter QPI)"
+        f"3 full command pulses (RSTEN, RST, Enter QPI)"
     )
 
-    # edges: Exit QPI, RSTEN, RST, Enter QPI (fall/rise for each).
-    rst_end_ns        = edges[5][0]
-    enterqpi_start_ns = edges[6][0]
+    # edges: [fall,rise](RSTEN) [fall,rise](RST) [fall,rise](Enter QPI)
+    # edges[3] = rising edge ending the RST pulse (2nd low pulse)
+    # edges[4] = falling edge starting the Enter-QPI pulse (3rd low pulse)
+    rst_end_ns      = edges[3][0]
+    enterqpi_start_ns = edges[4][0]
     gap_ns = enterqpi_start_ns - rst_end_ns
 
     dut._log.info(

@@ -1485,7 +1485,7 @@ range.
 
 ### 69. PSRAM QPI output pads launch on the same edge as the forwarded clock, and are unconstrained at signoff
 
-**2026-12-16 test-chip decision:** PSRAM timing acceptance is 32 MHz at typical (`nom_tt_025C_3v30`); SS closure is not required. Retain realistic pad/board setup and hold validation. The Arty/AFE review estimates ~6 ns RC round trip (200 Ω / ~15 pF), not a measured ASIC-board flight time. No additional RTL timing changes are selected on that estimate. The first reset-recovery candidate (job 10472) was built from a stale branch and is superseded; its checks do not sign off this current-main promotion.
+**2026-12-16 test-chip decision:** PSRAM timing acceptance is 32 MHz at typical (`nom_tt_025C_3v30`); SS closure is not required. Retain realistic pad/board setup and hold validation. The Arty/AFE review estimates ~6 ns RC round trip (200 Ω / ~15 pF), not a measured ASIC-board flight time. No additional RTL timing changes are selected on that estimate.
 
 
 `psram_buf_ctrl.v` drives `ce_n` / `sio_out` / `sio_oe` / `sck_en` from the
@@ -2910,7 +2910,11 @@ proves no false `NOISE_READY` occurs.
 
 ### 55. Power-on / startup sequencing has no on-chip enforcement — unverified in silicon
 
-**2026-12-16 decision — firmware-owned tPU:** wait ≥150 µs after the PSRAM supply is stable before setting `PSRAM_EN`. FPGA boot currently provides an implicit delay; there is no explicit pre-enable `usleep(150)`, and post-enable `usleep(10)` only polls completion. No RTL timer is required. The reset-recovery RTL prepends quad `0xF5` before serial reset/QPI entry; hardware recovery remains to be checked on the real PSRAM. INIT_DONE means sequence completion; a firmware known-pattern memory check is appropriate.
+**2026-12-16 decision — firmware-owned tPU:** wait ≥150 µs after the PSRAM supply is stable before setting `PSRAM_EN`. FPGA boot currently provides an implicit delay; there is no explicit pre-enable `usleep(150)`, and post-enable `usleep(10)` only polls completion. No RTL timer is required.
+
+**Silicon (job 9813) has no PSRAM reset recovery.** The quad `0xF5` QPI Exit before reset was not taped out (it is on branch `post-tapeout`). After a chip-only reset with the PSRAM still powered, power-cycle the PSRAM (simplest: the whole board), release chip reset, wait ≥150 µs, then set `PSRAM_EN`.
+
+ INIT_DONE means sequence completion; a firmware known-pattern memory check is appropriate.
 
 
 Four related gaps surfaced while checking whether the PSRAM QSPI clock could
@@ -2932,8 +2936,8 @@ be run below 32 MHz:
    estimated by hand-counting FSM states as ~62.5 ns (12.5 ns margin over
    the APS6404L's tRST ≥ 50 ns) — that hand count was wrong.
    `cocotb/tests/test_startup.py::test_qe_init_trst_margin` measures the
-   actual RST(`0x99`)→Enter-QPI(`0x35`) CE# gap at **93.75 ns**
-   (43.75 ns margin in the reset-recovery startup test) — comfortable. Left in as a regression test rather than
+   actual RST(`0x99`)→Enter-QPI(`0x35`) CE# gap in simulation at **750 ns**
+   (700 ns margin) — comfortable. Left in as a regression test rather than
    a live risk; downgrading this sub-item accordingly.
 3. **`rst_n` is the raw `RESETB` pin, unsynchronized, no on-chip POR or
    deglitch** (`trouper_top.v:70`: `wire rst_n = RESETB;`). Reset-ordering

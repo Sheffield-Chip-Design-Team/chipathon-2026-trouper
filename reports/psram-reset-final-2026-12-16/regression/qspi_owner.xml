@@ -1,6 +1,0 @@
-<testsuites name="results">
-  <testsuite name="all" package="all">
-    <property name="random_seed" value="1797456193" />
-    <testcase name="test_qspi_owner_handover" classname="test_qspi_owner" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_qspi_owner.py" lineno="92" time="1.8892741203308105" sim_time_ns="4741718.75" ratio_time="2509809.8253575442" />
-  </testsuite>
-</testsuites>
