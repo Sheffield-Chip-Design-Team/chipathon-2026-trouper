@@ -2,6 +2,10 @@
 
 No RTL or constraint changes. The chip is taped out (A40, job 9813).
 
+## Full regression
+
+`SUITE_GROUPS="all xfail"` on this branch (job 12873): every suite passes except the three `xfail` benches, which fail with the same messages and counts on `origin/main` (job 12919).
+
 ## PSRAM model
 
 - `psram_model.v` (and the pin and e2e copies) now default to the real 8 MB, not 64 KB. All lock scenarios, including SF11/125, SF12/250 and SF12/125, still pass, now reading a true one-symbol delay.
@@ -33,6 +37,7 @@ The missing `set_load` affects output delays, not this input check.
 
 ## Left
 
+- `packet_end_capture` (the #84 bench) fails all 64 cases at its own precondition, `packet_end did not exercise replay`, so it does not currently test #84. Same on `origin/main`; not changed here.
 - `psram_model_e2e.v` still counts the old CE#-hold condition in `mon_hold_viol`, which nothing asserts on.
 - `psram_model_pins.v` violations are still only printed, except in `netlist_gls`. `gap_psram_pins` raises them by rebooting the chip with the model already in QPI mode.
 - The netlist test covers one SF/BW and one packet.
