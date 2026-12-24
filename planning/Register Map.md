@@ -190,7 +190,7 @@ frozen `Z`/`Zdiag` bulk read is a single transaction (rule 5), unaffected.
 | `0x77` | `REPLAY_DELAY_LO` | R/W | `0xDC` | PSRAM Buffer | `REPLAY_DELAY_SAMPLES[7:0]` — samples to wait after `TRAINING_DONE` before the delay-line replay starts; write-gated `!packet_active`. Default 1500 (`0x05DC`) ≈ 3 ms covers the measured Grouper rv32emc 8-iteration weight compute plus readout/IRQ overhead |
 | `0x78` | `REPLAY_DELAY_HI` | R/W | `0x05` | PSRAM Buffer | `REPLAY_DELAY_SAMPLES[15:8]`; write-gated `!packet_active`. In blind mode (`0x27[4]`) `0x77`–`0x78`[13:0] is the fixed replay delay in units of 64 samples |
 | `0x79` | `PSRAM_DBG_WDATA` | W | `0x00` | PSRAM Buffer | Debug **write** byte port (bring-up only). Each SPI write pushes one byte into an 8-byte shadow; 8 writes fill one line, same byte order as `0x76` drains (i0,q0,i1,q1,i2,q2,i3,q3). Does **not** auto-increment the SPI burst address (command byte `0x79` + 8 data bytes = 8 pushes). Reads `0x00`. Commit via `PSRAM_DBG_CTRL.WR_TRIG` (`0x75[2]`). Gated by the same `DBG_BUSY` conditions as reads; no write auto-increment — re-write `0x72`–`0x74` per line. |
-| `0x7A` | `PSRAM_RD_TRIM` | R/W | `0x00` | PSRAM Buffer | [3:0] extra wait cycles (0–15) inserted before the first QPI read capture, on all three read sub-FSMs (debug read, del-read, replay `cur_rd` read). Default 0 = datasheet-exact 6-cycle timing, unchanged. Bring-up trim for real board/cable round-trip delay beyond the APS6404L's own `tACLK` (2–5.5 ns) — added 2026-09-13 after FPGA bring-up measured the datasheet's cycle count alone doesn't cover cable propagation delay; see `psram_buf_ctrl.v` `rd_wait_trim` port comment. Unsigned/extra-only by design — the chip's 6-cycle minimum is a hard floor, so no "sample earlier" direction is meaningful. Write ignored while `PACKET_ACTIVE` (rejection sets `RX_HOLD.CFG_WR_REJECTED`, Open Risks #77); values ≥ 7 overrun every replay sample (burst 58 + trim of a 64-clock sample), so use them only for capture-only/debug-read bring-up. [7:4] reserved |
+| `0x7A` | `PSRAM_RD_TRIM` | R/W | `0x00` | PSRAM Buffer | [3:0] extra wait cycles (0–15) inserted before the first QPI read capture, on all three read sub-FSMs (debug read, del-read, replay `cur_rd` read). Default 0 = datasheet-exact 6-cycle timing, unchanged. Bring-up trim for real board/cable round-trip delay beyond the APS6404L's own `tACLK` (2–5.5 ns) — added 2026-09-13 after FPGA bring-up measured the datasheet's cycle count alone doesn't cover cable propagation delay; see `psram_buf_ctrl.v` `rd_wait_trim` port comment. Unsigned/extra-only by design — the chip's 6-cycle minimum is a hard floor, so no "sample earlier" direction is meaningful. Write ignored while `PACKET_ACTIVE` (rejection sets `RX_HOLD.CFG_WR_REJECTED`, Open Risks #77); use 0–4 for replay: 5 and above overrun the 64-clock sample slot, so keep them for capture-only/debug-read bring-up. [7:4] reserved |
 | `0x7B` | `REPLAY_BACKDATE_SYMS` | R/W | `0x01` | PSRAM Buffer | [1:0] whole LoRa symbols (0–3) to start the same-packet replay *before* `timing_ref`: replay base = `timing_ref − n·M`. `sc_detector` evaluates on a free-running symbol grid, so `timing_ref` is never early: it is ≈0.6 symbol late on average at high SNR (≤ ~1.9) and several symbols late at low SNR. Without backdating, the SX1302 gets a shortened preamble (Open Risks #81). Default 1 covers the high-SNR offset. Does **not** move the training window (still anchored on `timing_ref`). Write-gated `!packet_active`; snapshotted at the `sc_lock` edge. [7:2] reserved |
 | **Reserved** (`0x7C`–`0x7F`) | | | | | |
 | `0x7C`–`0x7E` | — | — | — | — | Reserved for future growth |
@@ -267,7 +267,7 @@ The generator owns its own 64-clock valid cadence — the whole point is to run 
 
 Two signatures, in increasing order of what they prove:
 
-- **DC** (`MODE=1`): the mean of the ±1 output stream is `BRINGUP_AMPL / 127`. Needs no filter and no phase alignment — computable from a bit count on a logic-analyser capture. Checks I and Q independently.
+- **DC** (`MODE=1`): the mean of the ±1 output stream is `BRINGUP_AMPL / 127`, times the interpolator's DC gain (not unity: 516/512 on the filtered phase and 1 on the copied phase). Needs no filter and no phase alignment — computable from a bit count on a logic-analyser capture. Checks I and Q independently.
 - **fs/4 tone** (`MODE=2`): decimate by 64 and fit against `A/127·exp(+jπn/2)`. Check the **rotation direction**, not just the magnitude: a swapped or inverted rail leaves both per-rail densities untouched and shows up only as the conjugate tone. This is the check that tests I and Q together.
 
 `MODE=3` (PRBS) is long-run switching stress only; a failed PRBS transfer is hard to diagnose and does not establish modulation fidelity, so DC and tone remain the primary diagnostics. Both are regression-checked against the RTL in `cocotb/tests/test_bringup_src.py`.
@@ -306,7 +306,7 @@ step 1.
 | Register(s) | Mid-packet policy | Result / firmware rule |
 | --- | --- | --- |
 | `MIMO_CTRL` `0x08` | Accepted into shadow | Mode and antenna mask are latched at the next packet lock; the active packet is unchanged. |
-| `SF_CFG`, `BW_CFG`, `PKT_TIMEOUT_SYMS`, `SC_HITS_REQ`, `ARRAY_SYNC_CTRL`, `SC_ANT_SEL`, `TACC_WINDOW_SYMS`, `BRINGUP_CTRL`, `BRINGUP_AMPL` (`0x09`, `0x0A`, `0x0B`, `0x0E`, `0x18`, `0x1B`, `0x27`, `0x06`, `0x07`) | Rejected unless `RX_HOLD=1` and `PACKET_ACTIVE=0` | Structural timing stays coherent; inspect `CFG_WR_REJECTED` after an attempted update. |
+| `SF_CFG`, `BW_CFG`, `PKT_TIMEOUT_SYMS`, `SC_HITS_REQ`, `ARRAY_SYNC_CTRL`, `SC_ANT_SEL`, `TACC_WINDOW_SYMS`, `BRINGUP_CTRL`, `BRINGUP_AMPL` (`0x09`, `0x0A`, `0x0B`, `0x0E`, `0x18`, `0x1B`, `0x27`, `0x10`, `0x11`) | Rejected unless `RX_HOLD=1` and `PACKET_ACTIVE=0` | Structural timing stays coherent; inspect `CFG_WR_REJECTED` after an attempted update. |
 | `PSRAM_EN`, `REPLAY_DELAY_SAMPLES`, `REPLAY_BACKDATE_SYMS` (`0x70[0]`, `0x77–0x78`, `0x7B`) | Rejected while active | Change only between packets. |
 | W shadow / `W_COMMIT` (`0x30–0x3F`, `0x1E`) | Shadow writes rejected while `W_VALID=1`; commit is defined during a packet | A late commit gives a defined bypass prefix then MRC, never a replay-pointer reset. |
 | `SC_THR` / `COMB_CFG` (`0x0C–0x0D`, `0x0F`) | Live, not shadowed | No control-state corruption, but a threshold change can alter acquisition and gain/backoff changes cause output amplitude steps. Update while idle; never reduce re-modulator backoff without respecting the input-amplitude limit. |
@@ -444,7 +444,7 @@ acting on it (e.g. gating a `W_COMMIT` decision on `PACKET_PHASE`/`W_PENDING`).
 | [3:1] | `PACKET_PHASE` | 0=IDLE, 1=PREAMBLE_ACQ, 2=W_PENDING, 3=PAYLOAD_ACTIVE |
 | [4] | `TRAINING_DONE` | Training accumulator complete this packet |
 | [5] | `W_PENDING` | Training is done and W commit is pending |
-| [6] | `W_VALID` | Active W bank is valid for the current packet |
+| [6] | `W_VALID` | Active W bank is valid. Cleared at the packet timeout or reset; a commit applied in IDLE stays set into the next packet and keeps the W shadow locked (issue #73) |
 | [7] | `W_MISSED_PACKET` | W missed the current packet safe-switch point. Sticky: held through IDLE (readable after `PACKET_DONE`), cleared at the next packet start |
 
 ### `0x1D` — ACTIVE_STATUS (read-only)
@@ -464,7 +464,7 @@ Weight-path commit control and status. Firmware is the sole weight source (there
 | Bits | Field | Description |
 | --- | --- | --- |
 | [0] | `W_COMMIT` | Write-1 pulse after W shadow writes complete |
-| [1] | `W_VALID` | Read-only: active W bank is valid for the current packet |
+| [1] | `W_VALID` | Read-only: active W bank is valid; same persistence as `PACKET_STATUS[6]` |
 | [2] | `W_PENDING` | Read-only: training done but W commit not yet received |
 | [3] | `W_MISSED_PACKET` | Read-only: W was not committed before safe-switch; current packet stayed bypass. Sticky: held through IDLE, cleared at the next packet start |
 | [4] | `W_COMMIT_LATE` | Read-only: `W_COMMIT` arrived after the PSRAM delay-line replay had already started, so a prefix of the packet was combined in bypass before the mid-stream MRC upgrade (partial diversity loss, not a whole-packet miss). Sticky: held through IDLE, cleared at the next packet start or by `PSRAM_CLR_ERR` |
@@ -638,7 +638,7 @@ Only meaningful when `PSRAM_CTRL.QSPI_OWNER=0` and `PSRAM_CTRL.PSRAM_EN=1`. Expo
 | [2] | `SAMPLE_SKIP` | Sticky: an `iq_valid` arrived while the QPI engine was busy and a sample was not captured. Always 0 at 125/250 kHz (timing budget guarantees no skip); non-zero only out of spec. Clear via `PSRAM_CLR_ERR` (0x70[1]) |
 | [3] | `INIT_DONE` | QE init sequence complete |
 | [4] | `REPLAY_ACTIVE` | Replay in progress |
-| [5] | `REPLAY_MISSED` | Sticky: `packet_end` before `W_commit` |
+| [5] | `REPLAY_MISSED` | Sticky: `packet_end` arrived before replay started |
 | [6] | `OVERFLOW` | Sticky: write pointer lapped read pointer |
 | [7] | `BUF_ACTIVE` | Same-packet capture window active |
 

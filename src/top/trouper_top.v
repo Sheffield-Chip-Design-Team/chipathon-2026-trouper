@@ -1213,6 +1213,8 @@ module trouper_top #(
     // bypass just forwards one antenna's int8 sample, which is always in range,
     // so the shift must NOT attenuate it (Open Risk #65 / TRPR-PCF-011 /
     // TRPR-RMD-008). comb_use_mrc is burst-aligned with comb_y_i/q.
+    // Note: sd_remod's DC gain is not unity (516/512 on the interpolator's
+    // filtered phase).
     wire signed [7:0] remod_bo_i = comb_use_mrc ? ($signed(comb_y_i) >>> rb_remod_backoff_shift)
                                                : comb_y_i;
     wire signed [7:0] remod_bo_q = comb_use_mrc ? ($signed(comb_y_q) >>> rb_remod_backoff_shift)

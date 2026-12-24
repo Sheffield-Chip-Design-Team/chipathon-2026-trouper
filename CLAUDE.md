@@ -38,7 +38,7 @@ lora-capture/           Tooling for capturing labelled LoRa IQ datasets (SF/BW/p
 formal/                 SymbiYosys formal verification setups (e.g. psram_buf_ctrl)
 planning/               Design documents (System Architecture.md is the canonical reference)
 docs/                   System and integration guide
-reports/                Diagrams and integration reports (e.g. Grouper/Trouper interface)
+reports/                Diagrams and integration reports
 pd/                     Archived physical-design bundles (tarballs)
 resources/              Datasheets (SX1257, SX1302, APS6404L PSRAM)
 ip/                     Third-party IPs (picorv32, AS/OCD SRAM macros, gf180mcu_as_sc_mcu7t3v3)
@@ -153,10 +153,10 @@ The ASIC digital signal chain (all synchronous at 32 MHz):
 5. **Noise Estimation** — `noise_est.v` removed; firmware-triggered `training_acc` noise mode (`TACC_NOISE_TRIG`) + SC-contamination gate (`NOISE_READY` IRQ) replace it
 6. **Training Accumulator** (`training_acc.v`) — all-pairs cross-correlator: 6 Z_kl pairs (C(4,2)) + 4 Z_kk diagonal. Z_kl pairs → firmware weight computation (MRC row-sum or eigenvector) via reg_bank 0x40–0x63 (24-bit [31:8] readback; Zdiag at 0x64–0x6F). Noise mode: firmware write to TACC_NOISE_TRIG (0x1F) arms accumulator without sc_lock; Z_kk ≈ σ²_k·n_acc for noise EMA. Register map is 7-bit (0x00–0x7F) — see planning/Register Map.md.
 7. **Packet Control FSM** (`packet_ctrl_fsm.v`) — controls packet phase/`packet_active`, W gating, mode latching (`buf_freeze` and `safe_switch` no longer exist)
-8. **Weight Generation** — firmware-only (no `weight_gen.v` in RTL, TRPR-WGN-001): Grouper/host reads Z over SPI/GRP bus, computes W (MRC row-sum or power-iteration eigenvector, `sim/models/eigvec_fw.py`), writes the W shadow (0x30–0x3F) and pulses `WGT_CTRL.W_COMMIT`
+8. **Weight Generation** — firmware-only (no `weight_gen.v` in RTL, TRPR-WGN-001): the host reads Z over SPI, computes W (MRC row-sum or power-iteration eigenvector, `sim/models/eigvec_fw.py`), writes the W shadow (0x30–0x3F) and pulses `WGT_CTRL.W_COMMIT`
 9. **MRC Combiner** (`mrc_combiner.v`) — ŷ[n] = w^H·x[n], int32→int8 (÷2 guard shift)
 10. **ΣΔ Re-modulator** (`sd_remod.v`) — 3rd-order NTF synthesised for **OSR=64** (int8 in at 500 kS/s, 1-bit out at 32 MS/s), input must be < −3 dBFS (wrap-around causes permanent instability)
 
-**Control plane:** no on-chip CPU, SPI master, or JTAG. Host SPI slave (RPi) and the Grouper inter-project register bus (`GRP_*`, priority over SPI) arbitrate into a hand-written `reg_bank.v` (7-bit map 0x00–0x7F; *not* Python-generated — see TRPR-REG-005 note in planning/Traceability.md); sticky IRQ_STATUS drives the `IRQ_OUT` pad and `IRQ_GROUPER`. SX1257 configuration is external (TRPR-SPM-001). Top-level integration: `src/top/trouper_top.v`.
+**Control plane:** no on-chip CPU, SPI master, or JTAG. The host SPI slave (RPi) is the only master of the hand-written `reg_bank.v` (7-bit map 0x00–0x7F; *not* Python-generated — see TRPR-REG-005 note in planning/Traceability.md); sticky IRQ_STATUS drives the `IRQ_OUT` pad. The Grouper `GRP_*` bus and `IRQ_GROUPER` were removed on 2026-09-01. SX1257 configuration is external (TRPR-SPM-001). Top-level integration: `src/top/trouper_top.v`.
 
 **Key constraint:** The `gf180mcu_fd_sc_mcu7t5v0` standard cell library is characterised at 3 V SS but designed for 5 V — it fails 32 MHz timing on all blocks at the SS corner. AS cells (`gf180mcu_as_sc_mcu7t3v3`) close SS timing but are unproven and not the current tapeout plan; the preferred path is FD cells with MCP or clock-domain partitioning to meet 32 MHz.

@@ -143,10 +143,12 @@ There is no timer in `array_acq_sync`; release is entirely event-driven.
 | `drive_oe` | `packet_done`, `rx_hold`, `!array_sync_en` | a local natural SC lock while idle |
 | `line_idle_seen` | `packet_done`, `rx_hold` | observing the net high again |
 
-`line_idle_seen` is what makes reset safe. A chip released from reset while the
-net is *already* low must not read that standing level as a fresh event, so it
-refuses to accept anything until it has seen the line released. The same flop
-is what lets a second packet sync over the same link.
+Reset safety comes from `RX_HOLD`, which resets to 1. `line_idle_seen` alone
+does not provide it: the synchroniser flops reset high, so it would be set
+before a net that is already low had propagated. While `RX_HOLD` is set it is
+held clear and the synchroniser settles, so after release a standing low level
+is not read as a fresh event. The same flop is what lets a second packet sync
+over the same link.
 
 `packet_done` is guaranteed to arrive: `packet_ctrl_fsm` loads an absolute
 `pkt_cnt` deadline from `PKT_TIMEOUT_SYMS` at `ST_ACQ_SETUP` and unconditionally
