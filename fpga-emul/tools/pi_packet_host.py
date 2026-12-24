@@ -115,6 +115,70 @@ def build_eigen(src=Path(__file__).with_name("eig4.c"), lib=None):
     return lambda raw: list(out) if fn(raw, out) else None
 
 
+SKIPS = (None, "late or stale at entry", "invalid count", "empty or saturated covariance",
+         "late before write", "rejected or stale before commit", "late before commit")
+FAULTS = {-1: "SPI transfer failed", -2: "SPI readback mismatch at 0x30",
+          -3: "unstable SPI read", -4: "commit verification failed"}
+XFER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
+
+
+class CommitResult(ctypes.Structure):
+    _fields_ = [("done_ns", ctypes.c_uint64), ("n_acc", ctypes.c_uint32),
+                ("w", ctypes.c_uint8 * 16), ("status", ctypes.c_uint8),
+                ("flags", ctypes.c_uint8)]
+
+
+def build_commit(src=Path(__file__).with_name("commit4.c"), lib=None, transfer=None):
+    """Compile commit4.c and return a drop-in for commit() (eigenvector only).
+
+    transfer replaces the spidev ioctl in tests: a function like spidev.xfer2.
+    """
+    lib = lib or src.with_suffix(".so")
+    srcs = [src, src.with_name("eig4.c")]
+    if not lib.exists() or lib.stat().st_mtime < max(f.stat().st_mtime for f in srcs):
+        subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-o", str(lib),
+                        *map(str, srcs), "-lm"], check=True)
+    fn = ctypes.CDLL(str(lib.resolve())).commit4
+    fn.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint64,
+                   ctypes.c_uint32, ctypes.POINTER(CommitResult), XFER]
+
+    def hook(buf, n):
+        try:  # ctypes swallows exceptions: turn one into a failed transfer
+            rx = transfer([buf[i] for i in range(n)])
+            for i, value in enumerate(rx):  # test models may return less for writes
+                buf[i] = value
+            return 0
+        except Exception:
+            return 1
+
+    test = XFER(hook) if transfer else XFER()
+
+    def run(chip, lock, last_training_ns, symbol_samples):
+        out = CommitResult()
+        fd, hz = (-1, 0) if transfer else (chip.spi.fileno(), chip.spi.max_speed_hz)
+        code = fn(fd, hz, bytes(lock), commit_deadline(last_training_ns, symbol_samples),
+                  8 * symbol_samples, ctypes.byref(out), test)
+        result = dict(lock=int.from_bytes(lock, "big"), committed=code == 0, n_acc=out.n_acc)
+        if code > 0:
+            result.update(skipped=SKIPS[code],
+                          elapsed_us=(time.monotonic_ns() - last_training_ns) // 1000)
+            return result
+        result.update(weights=bytes(out.w).hex(), status=out.status, flags=out.flags)
+        if code:
+            raise IOError(f"{FAULTS[code]}: {result}")
+        result["service_us"] = (out.done_ns - last_training_ns) // 1000
+        return result
+
+    return run
+
+
+def commit_deadline(last_training_ns, symbol_samples):
+    # FSM expires at window + 5 symbols. Replay starts 1500 samples after
+    # training. Use the last pre-completion observation, even if Linux stalled.
+    budget = min(5 * symbol_samples, 1500) * 1_000_000_000 // FS
+    return last_training_ns + budget - GUARD_NS
+
+
 def read_weights(chip, method, solve=None):
     if method == "eigvec":
         return (solve or eigen_weights)(chip.rd(REG["Z"], 48))
@@ -123,10 +187,7 @@ def read_weights(chip, method, solve=None):
 
 def commit(chip, lock, last_training_ns, symbol_samples, method="eigvec", solve=None):
     """Only accept the transition observed from phase 1 on this same lock."""
-    # FSM expires at window + 5 symbols. Replay starts 1500 samples after
-    # training. Use the last pre-completion observation, even if Linux stalled.
-    budget = min(5 * symbol_samples, 1500) * 1_000_000_000 // FS
-    deadline = last_training_ns + budget - GUARD_NS
+    deadline = commit_deadline(last_training_ns, symbol_samples)
     result = dict(lock=int.from_bytes(lock, "big"), committed=False)
 
     def skip(reason):
@@ -168,7 +229,7 @@ def commit(chip, lock, last_training_ns, symbol_samples, method="eigvec", solve=
     return result
 
 
-def receive(chip, symbol_samples, seconds, method="eigvec", solve=None):
+def receive(chip, symbol_samples, seconds, method="eigvec", solve=None, fast=None):
     end = time.monotonic() + seconds
     lock = None
     while time.monotonic() < end:
@@ -180,7 +241,8 @@ def receive(chip, symbol_samples, seconds, method="eigvec", solve=None):
             last_training_ns = before
         elif lock is not None:
             if state == WAITING:
-                result = commit(chip, lock, last_training_ns, symbol_samples, method, solve)
+                result = (fast(chip, lock, last_training_ns, symbol_samples) if fast else
+                          commit(chip, lock, last_training_ns, symbol_samples, method, solve))
             else:
                 result = dict(lock=int.from_bytes(lock, "big"), committed=False, status=state)
             if result["committed"]:
@@ -203,6 +265,9 @@ def main():
     parser.add_argument("--bw", type=int, choices=(125, 250), default=250)
     parser.add_argument("--method", choices=("eigvec", "row"), default="eigvec",
                         help="weights from the eigenvector of Z, or from antenna 0's row (faster)")
+    parser.add_argument("--commit", choices=("c", "python"), default="c",
+                        help="commit path for the eigenvector method: commit4.c, or the "
+                             "Python reference (easier to modify, slower)")
     parser.add_argument("--cpu", type=int, help="CPU to run on (default: the isolated one, if any)")
     args = parser.parse_args()
     if args.seconds <= 0:
@@ -217,12 +282,14 @@ def main():
             pass
     if cpu is not None:
         os.sched_setaffinity(0, {cpu})
-    solve = None
+    solve = fast = None
     if args.method == "eigvec":
         try:
             solve = build_eigen()
+            if args.commit == "c":
+                fast = build_commit()
         except (OSError, subprocess.SubprocessError) as error:
-            print(f"eig4.c not built ({error}): using Python, expect missed commits at SF7",
+            print(f"C not built ({error}): using Python, expect missed commits at SF7",
                   file=sys.stderr)
     chip = Chip(2_000_000)
     total = commits = replay = 0
@@ -230,7 +297,7 @@ def main():
         chip.verify(REG["CHIP_ID"], 0xA7)
         configure(chip, args.sf, args.bw)
         try:
-            for row in receive(chip, samples, args.seconds, args.method, solve):
+            for row in receive(chip, samples, args.seconds, args.method, solve, fast):
                 print(json.dumps(row), flush=True)
                 total += 1
                 commits += row["committed"]

@@ -3,6 +3,7 @@ import io
 import json
 import shutil
 import sys
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -235,8 +236,13 @@ def test_packet_reference_phase():
     assert packet.reference_weights(bytes.fromhex("7fffff") + bytes(15), bytes([0, 0, 1])) is None
 
 
+ENGINES = ["python", pytest.param("c", marks=pytest.mark.skipif(
+    not shutil.which("gcc"), reason="needs gcc"))]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
 @pytest.mark.parametrize("fault", ["late", "new_lock", "idle", "replay", "rejected", "empty", "none"])
-def test_packet_commit(chip, monkeypatch, fault):
+def test_packet_commit(chip, monkeypatch, tmp_path, fault, engine):
     import pi_packet_host as packet
     spi = chip.spi
     spi.mem[0x1C] = 0x35
@@ -267,7 +273,14 @@ def test_packet_commit(chip, monkeypatch, fault):
         return rx
 
     spi.xfer2 = emulate
-    row = packet.commit(chip, lock, 0, 256)
+    if engine == "c":
+        # C reads the real clock: put the deadline well ahead, or long past.
+        monkeypatch.undo()
+        monkeypatch.setattr(packet, "GUARD_NS", -10**9)
+        run = packet.build_commit(lib=tmp_path / "commit4.so", transfer=emulate)
+        row = run(chip, lock, 0 if fault == "late" else time.monotonic_ns(), 256)
+    else:
+        row = packet.commit(chip, lock, 0, 256)
     assert row["committed"] == (fault == "none")
     assert spi.calls.count([0x1E, 1]) == int(fault == "none")
 
@@ -316,3 +329,43 @@ def test_c_matches_python(tmp_path):
         assert np.max(np.abs(a - b)) <= 1.5
     for bad in (bytes(48), bytes.fromhex("800000") + bytes(45), bytes(45) + b"\xff" * 3):
         assert solve(bad) is None and packet.eigen_weights(bad) is None
+
+
+@pytest.mark.skipif(not shutil.which("gcc"), reason="needs gcc")
+def test_c_commit_same_transactions(tmp_path, monkeypatch):
+    import pi_packet_host as packet
+    monkeypatch.setattr(packet, "GUARD_NS", -10**9)
+    run = None
+    logs, rows = [], []
+    for engine in ("python", "c"):
+        c = host.Chip.__new__(host.Chip)
+        c.spi = spi = Spi()
+        spi.mem[0x1C], spi.mem[0x71], spi.mem[0x22], spi.mem[0x2C] = 0x35, 0x88, 4, 1
+        spi.mem[0x40:0x70] = z_window(np.outer([1, 1j, .5, -.5], [1, -1j, .5, -.5]) * 1000)
+        transfer = spi.xfer2
+
+        def emulate(tx, spi=spi, transfer=transfer):
+            rx = transfer(tx)
+            if tx == [0x1E, 1]:
+                spi.mem[0x1C], spi.mem[0x1E] = 0x77, 6
+            return rx
+
+        spi.xfer2 = emulate
+        lock = bytes([1, 0, 0, 0])
+        if engine == "c":
+            run = packet.build_commit(lib=tmp_path / "commit4.so", transfer=emulate)
+            rows.append(run(c, lock, time.monotonic_ns(), 256))
+        else:
+            rows.append(packet.commit(c, lock, time.monotonic_ns(), 256))
+        logs.append(spi.calls)
+    assert logs[0] == logs[1]
+    for key in ("committed", "n_acc", "weights", "status", "flags"):
+        assert rows[0][key] == rows[1][key]
+
+    # a shadow byte that does not read back stops before the commit pulse
+    spi.calls.clear()
+    spi.mem[0x1C] = 0x35
+    spi.responses[0x30] = [0xFE]
+    with pytest.raises(IOError, match="0x30"):
+        run(c, lock, time.monotonic_ns(), 256)
+    assert [0x1E, 1] not in spi.calls
