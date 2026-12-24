@@ -40,4 +40,8 @@ for proof in $PROOFS; do
     [ $r -ne 0 ] && rc=1
 done
 echo "OVERALL rc=$rc"
+# 2026-12 gap-review proofs (#82). They stage their own copy under $RUN_DIR.
+echo "=== formal/review ==="
+RUN_DIR=${RUN_DIR:-/foss/runs} bash "$SRC_ROOT/formal/review/run.sh" || rc=1
+
 exit $rc
