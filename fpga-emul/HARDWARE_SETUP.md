@@ -316,6 +316,86 @@ Notes:
 - `ext_irq` (R11) mirrors the internal sticky IRQ; poll it on the RPi instead of
   the AXI GPIO when using the external host.
 
+#### Raspberry Pi blind host
+
+Run from `fpga-emul/` on the Pi. The default target is the Arty at 8 MHz.
+For taped-out A40 use the second command, which limits SPI to 2 MHz.
+Both use SPI0 CE0. A40 drives MISO continuously, so isolate that line
+from other SPI devices. Cold-start the PSRAM and chip together after reset.
+
+```sh
+python3 tools/pi_blind_host.py --target arty --poll spi --lag 2
+python3 tools/pi_blind_host.py --target a40 --poll spi --lag 2 --trim 0
+```
+
+The host accepts SF7–12, windows of 8–15 symbols and read trim 0–4.
+Omitting `--trim` keeps a safe existing value. Optional `--sc-thr` accepts
+0 through 0xFFF and updates both bytes under RX_HOLD. The detector is
+inactive in blind mode. The trim and threshold persist after exit.
+
+The host checks the training window before and after reading covariance,
+discards incomplete or saturated blocks and verifies each weight write.
+It sets post-gain to zero and remodulator backoff to one during the run.
+The weight limit accounts for the signed high bytes used by the combiner,
+so output level can be lower than in earlier full-scale bench runs.
+On exit it restores the previous gain and replay delay and disables blind mode.
+It never issues packet commits, noise triggers or PSRAM debug commands.
+
+Check the JSONL fields `in_gap`, `used`, `saturated` and `w_us` on real hardware.
+SPI readback cannot undo a late write to live weights. Pi scheduling and
+SPI overhead count against the one-symbol gap, only 512 µs at SF7/BW250.
+
+#### Raspberry Pi packet-triggered MRC
+
+Copy both `tools/pi_packet_host.py` and `tools/pi_blind_host.py` into the same
+Pi directory. The packet host imports the SPI and weight helpers. Use SPI0 CE0
+with SW0 up and no other register master. The recorded trials used the bench
+image built from the job 9813 RTL, with the MicroBlaze looping an 8192-sample
+SF7/BW250 recording (plus a 40000-sample gap and a little noise) through the
+sigma-delta injector. The host polls over SPI at 2 MHz, so no IRQ wire is
+needed.
+
+```sh
+python3 pi_packet_host.py --sf 7 --bw 250 --seconds 300
+```
+
+The host programs four branches, two detector hits, threshold 256, an
+eight-symbol training window, 80-symbol packet timeout, one symbol of
+backdate and 1500 samples of replay margin. It leaves this profile loaded
+with RX_HOLD asserted at exit. A40 requires a cold start with PSRAM.
+
+The Pi follows the acquisition-to-training-complete transition and uses
+SC_LOCK_SNAP to identify the packet. It reads Z00 and Z01/Z02/Z03, using
+antenna 0 as the reference. A deep fade on that antenna can degrade this
+estimator. It checks shadow readback, phase, lock, replay state and time
+remaining before pulsing W_COMMIT. Linux scheduling can still delay the
+final SPI command. The host skips expired opportunities and checks the
+result of every commit. The sticky W_PENDING bit is ignored.
+
+**Packet replay results on the Pi 3B and Arty A7-100T** (job 9813 RTL,
+SF7/BW250, 2 MHz SPI, standard Linux scheduling)
+
+| Run log | Observed packets | Verified commits with replay active | Skipped commits | Median service time |
+|---|---:|---:|---:|---:|
+| [12 seconds](rf_results/pi_packet/arty9813_sf7_bw250.jsonl) | 125 | 124 | 1 | 1.940 ms |
+| [5 minutes](rf_results/pi_packet/arty9813_sf7_bw250_300s.jsonl) | 3,112 | 3,110 (99.936%) | 2 | 1.918 ms |
+
+Service time runs from the start of the last phase-1 poll through the commit
+transfer. For successful commits in the five-minute run, the 99th percentile
+was 2.156 ms and the maximum was 2.373 ms. The host reserves 150 µs of the
+2.560 ms window. It skips the pulse if the final check occurs
+at or after 2.410 ms.
+
+The [#73 workaround](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/73)
+skipped the shadow write on packet 101 of the short trial. In the longer
+run, packets 661 and 2,543 reached the final check at 2.568 and 2.742 ms.
+The host had verified the shadow bytes and withheld `W_COMMIT` both times.
+Each following packet accepted fresh weights and reported active replay.
+Lock timestamps showed no gaps in the repeated stimulus.
+
+These runs verified register and controller behavior. They did not measure
+output samples, packet decoding, diversity gain or the cause of the delays.
+
 ### 6.4 Updated peripheral base addresses
 
 | Peripheral | IP / module | Base | Clock |
