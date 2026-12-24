@@ -13,7 +13,7 @@ cocotb/
   packet_ctrl_fsm/ Makefile — standalone cycle-accurate PCFSM/model suite (Verilator)
   hdl/
     tb_trouper_cocotb.v   — Verilog test harness (TOPLEVEL)
-    psram_model.v         — APS6404L PSRAM behavioural model
+    psram_model.v         — APS6404L PSRAM behavioural model (8 MB; violations are fatal)
   tests/
     test_trouper_top.py       — main integration tests + shared helpers
     test_capture_playback.py  — drives trouper_top with a real capture
@@ -65,7 +65,10 @@ Two groups, split by what a suite *needs*, not by how much it is trusted:
 | `core` (default) | everything self-contained | RTL + `hdl/` only; ~40 suites |
 | `capture` | `trouper_capture`, `weight_gen_spi_flow`, `capture_two_packet` | need a measured `.npy` from `$SHARED_DIR/lora-mimo-captures/captures` (read-only in every SGE job); `capture_two_packet` is ~50 min |
 
-Environment: `SUITE_GROUPS=core|capture|all` (default `core` — **not** `GROUPS`, which
+Further groups are `xfail` (directed benches for Open Risks #64, #67, #84), `padring`,
+`gap` and `gls` (`netlist_gls`: the routed netlist in `final/nl`, so `git lfs pull` first). The summary banner says so when the `xfail` benches did not run.
+
+Environment: `SUITE_GROUPS=core|capture|xfail|padring|gap|gls|all` (default `core` — **not** `GROUPS`, which
 bash owns), `SUITES="a b c"` to override the selection entirely, `JOBS=n` to run n
 suites concurrently, `DESIGN_ROOT` / `RUN_DIR` / `SHARED_DIR` for the mounts.
 

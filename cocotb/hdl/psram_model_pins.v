@@ -2,7 +2,7 @@
 // but driven ONLY by SCK/CE#/SIO at the pads, ns timing from datasheet Table 10.
 `timescale 1ns/1ps
 `default_nettype none
-module psram_model #(parameter ADDR_BITS=16, parameter RD_LAUNCH_SKIP=5, parameter CE_HOLD_CYCLES=1)(
+module psram_model #(parameter ADDR_BITS=23, parameter RD_LAUNCH_SKIP=5, parameter CE_HOLD_CYCLES=1)(
   input wire clk_32m, input wire rst_n, input wire ce_n, input wire [3:0] sio_out, input wire [3:0] sio_oe,
   output reg [3:0] sio_in, input wire sck, input wire sck_en);
   localparam NADDR=ADDR_BITS+1;

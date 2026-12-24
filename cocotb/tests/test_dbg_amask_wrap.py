@@ -47,13 +47,9 @@ starts at 0 on reset), and honestly reaching the real 0x7FFFF8 region
 through actual capture traffic would take ~1M samples (>2 s of simulated
 time) to arrive there. The psram_model's own memory (`dut.u_psram.mem[]`,
 the environment model, NOT the DUT under test) is then pre-loaded directly
-with the two known patterns. The model itself only backs 64 KB
-(ADDR_BITS=16 in tb_trouper_cocotb.v) and masks every address to its own
-low 16 bits internally -- patterns are pre-loaded at those SAME
-model-masked addresses. That is a memory-footprint convenience of the test
-environment, unrelated to the DUT's own 23-bit AMASK logic under test here
-(0x7FFFF8 and 0x000000 mask to distinct model addresses, 0xFFF8 and
-0x0000, so the compare stays meaningful).
+with the two known patterns. The model backs the full 8 MB
+(ADDR_BITS=23 in tb_trouper_cocotb.v), so the patterns sit at the DUT's own
+addresses on both sides of the boundary.
 """
 
 import cocotb
@@ -62,7 +58,7 @@ from cocotb.triggers import RisingEdge, Timer
 
 from test_trouper_top import CLK_NS, spi_read, spi_write
 
-MODEL_ADDR_BITS = 16
+MODEL_ADDR_BITS = 23
 MODEL_MASK = (1 << MODEL_ADDR_BITS) - 1
 # 2026-09-14 (Open Risks #72): the debug-read burst's final state (capture +
 # CE# deassert combined, zero hold-margin cycles) was split into two states

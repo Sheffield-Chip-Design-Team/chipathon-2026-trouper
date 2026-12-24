@@ -24,7 +24,7 @@
 #         /foss/designs/cocotb/run_toplevel_regression_sge.sh
 #
 # Environment:
-#   SUITE_GROUPS  core | capture | xfail | padring | gap | all | "core padring"  (default core)
+#   SUITE_GROUPS  core | capture | xfail | padring | gap | gls | all | "core padring"  (default core)
 #   SUITES        explicit space-separated list; overrides SUITE_GROUPS
 #   JOBS          suites run concurrently (default 1; each needs ~1 core)
 #   DESIGN_ROOT   repo mount            (default /foss/designs)
@@ -65,6 +65,9 @@ SUITES_CAPTURE="capture_two_packet weight_gen_spi_flow mrc_absent_branch trouper
 # (packet_end_capture). The latter includes passing controls as well as the
 # failing write-abort phases; it must remain red until capture is preserved.
 SUITES_XFAIL="pkt_timeout_states dbg_qpi_busy packet_end_capture"
+# suite:Open-Risk number (planning/Open Risks.md) -- printed by the summary so a
+# clean banner says which directed benches it does not cover.
+XFAIL_RISKS="pkt_timeout_states:#64 dbg_qpi_busy:#67 packet_end_capture:#84"
 
 # Padring integration: trouper_top driven THROUGH the real A40_ACV_padring.v +
 # gf180mcu_fd_io cell models (icarus). Its own group so a plain SUITE_GROUPS=core
@@ -76,6 +79,10 @@ SUITES_PADRING="padring_integration"
 # open issues, so the whole group is green on the current RTL. Run with SUITE_GROUPS=gap.
 SUITES_GAP="gap_ctrl gap_psram_pins gap_psram_trim gap_sc gap_tacc gap_dec gap_remod \
 gap_issues gap_issues_sc e2e_flow e2e_extra e2e_limits e2e_headroom"
+
+# The routed netlist in final/nl (Git LFS), run functionally with zero-delay
+# cell models. Run with SUITE_GROUPS=gls (or =all).
+SUITES_GLS="netlist_gls"
 
 # Per-suite extra make arguments. trouper_capture is the only suite whose
 # in-test defaults do not land on a packet burst -- the window below was
@@ -110,8 +117,9 @@ else
         xfail)   SELECTED="$SELECTED $SUITES_XFAIL" ;;
         padring) SELECTED="$SELECTED $SUITES_PADRING" ;;
         gap)     SELECTED="$SELECTED $SUITES_GAP" ;;
-        all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING $SUITES_GAP" ;;
-        *) echo "unknown group '$g' (want: core, capture, xfail, padring, gap, all)"; exit 2 ;;
+        gls)     SELECTED="$SELECTED $SUITES_GLS" ;;
+        all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING $SUITES_GAP $SUITES_GLS" ;;
+        *) echo "unknown group '$g' (want: core, capture, xfail, padring, gap, gls, all)"; exit 2 ;;
         esac
     done
 fi
@@ -124,7 +132,7 @@ UNASSIGNED=""
 for mk in "$DESIGN_ROOT"/cocotb/*/Makefile; do
     [ -e "$mk" ] || continue
     d=$(basename "$(dirname "$mk")")
-    case " $SUITES_CORE $SUITES_CAPTURE $SUITES_XFAIL $SUITES_PADRING $SUITES_GAP " in
+    case " $SUITES_CORE $SUITES_CAPTURE $SUITES_XFAIL $SUITES_PADRING $SUITES_GAP $SUITES_GLS " in
         *" $d "*) ;;
         *) UNASSIGNED="$UNASSIGNED $d" ;;
     esac
@@ -217,8 +225,27 @@ echo "PASSED:$PASSED"
 echo "FAILED:$FAILED"
 [ -n "$UNASSIGNED" ] && echo "UNASSIGNED (in cocotb/ but in no group -- add them):$UNASSIGNED"
 echo "logs under $RUN_OUT/cocotb_<suite>/run.log"
+
+# A verdict only covers what ran. Name the xfail benches that did not, and the
+# expect_fail tests that "pass" by confirming an open bug.
+NOT_RUN=""
+for entry in $XFAIL_RISKS; do
+    case " $(echo $SELECTED) " in
+        *" ${entry%%:*} "*) ;;
+        *) NOT_RUN="$NOT_RUN ${entry%%:*}(${entry##*:})" ;;
+    esac
+done
+NOTE=""
+if [ -n "$NOT_RUN" ]; then
+    echo "NOT RUN (xfail benches, Open Risk numbers; SUITE_GROUPS=xfail):$NOT_RUN"
+    NOTE="; xfail benches NOT run"
+fi
+case " $(echo $SELECTED) " in *" gap_"*|*" e2e_"*)
+    echo "NOTE: gap_*/e2e_* contain expect_fail tests for open issues; a PASS there means the issue is still present."
+    ;;
+esac
 if [ -z "$FAILED" ] && [ -z "$UNASSIGNED" ] && [ -z "$SKIPPED" ]; then
-    echo "=== COCOTB REGRESSION CLEAN ($SUITE_GROUPS) ==="
+    echo "=== COCOTB REGRESSION CLEAN ($SUITE_GROUPS$NOTE) ==="
     exit 0
 fi
 echo "=== COCOTB REGRESSION HAS FAILURES ==="

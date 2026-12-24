@@ -17,14 +17,11 @@
 // ce_n falling edge, so there is no asynchronous sck sampling. `sck` is left
 // unconnected here (only needed for a real chip).
 //
-// Storage: MEM_BYTES (power of two) bytes. psram_buf_ctrl uses a circular
-// region whose span (max delay distance N×8 + replay packet) is far smaller than
-// the 8 MB address space, so the address is simply masked to MEM_BYTES. Default
-// 64 KB covers SF up to 12 (delay 32 KB) with margin and is cheap in BRAM.
+// Storage: 2^ADDR_BITS bytes (default 8 MB, the real part; see psram_model.v).
 
 `default_nettype none
 module psram_model_e2e #(
-    parameter ADDR_BITS = 16,                 // 2^16 = 64 KB
+    parameter ADDR_BITS = 23,                 // 2^23 = 8 MB (APS6404L)
     // Cycles to wait after the controller releases the bus (sio_oe→0) before the
     // model launches read data, so the first data nibble is stable at the
     // controller's first sio_in sampling edge. Tuned in simulation against
@@ -198,7 +195,7 @@ module psram_model_e2e #(
 `ifndef SYNTHESIS
     always @(sio_out or ce_n or sio_oe) begin
         if (rst_n === 1'b1 && $time > 0 && sck === 1'b1)
-            $error("psram_model: PSRAM pad changed while SCK high @ %0t (same-edge launch regression?)", $time);
+            $fatal(1, "psram_model: PSRAM pad changed while SCK high @ %0t (same-edge launch regression?)", $time);
     end
 `endif
 

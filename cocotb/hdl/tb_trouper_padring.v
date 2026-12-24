@@ -21,7 +21,7 @@
 `default_nettype none
 
 module tb_trouper_padring #(
-    parameter integer PSRAM_ADDR_BITS = 16
+    parameter integer PSRAM_ADDR_BITS = 23
 ) (
     input  wire        IQ_CLK,
     input  wire        RESETB,

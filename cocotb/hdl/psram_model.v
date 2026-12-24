@@ -17,29 +17,36 @@
 // ce_n falling edge, so there is no asynchronous sck sampling. `sck` is left
 // unconnected here (only needed for a real chip).
 //
-// Storage: MEM_BYTES (power of two) bytes. psram_buf_ctrl uses a circular
-// region whose span (max delay distance N×8 + replay packet) is far smaller than
-// the 8 MB address space, so the address is simply masked to MEM_BYTES. Default
-// 64 KB covers SF up to 12 (delay 32 KB) with margin and is cheap in BRAM.
+// Storage: 2^ADDR_BITS bytes, addresses masked to that size. The default is the
+// real part's 8 MB. Do not shrink it below 2^19: the SC delay distance is
+// 8 << (SF + sample_shift) bytes, up to 128 KB (SF12/125 kHz), and a memory no
+// larger than that reads the delayed sample back from the address just written,
+// so SC lock passes trivially (issue #82; the old 64 KB default did this at
+// SF11/125, SF12/250 and SF12/125).
 
 `default_nettype none
 module psram_model #(
-    parameter ADDR_BITS = 16,                 // 2^16 = 64 KB
+    parameter ADDR_BITS = 23,                 // 2^23 = 8 MB (APS6404L)
     // Cycles to wait after the controller releases the bus (sio_oe→0) before the
     // model launches read data, so the first data nibble is stable at the
     // controller's first sio_in sampling edge. Tuned in simulation against
     // psram_buf_ctrl's 6-dummy-cycle read timing.
     parameter RD_LAUNCH_SKIP = 5,
-    // Open Risks #72 (2026-09-14): minimum whole clk_32m cycles that must
-    // elapse between this model launching its last valid read-data nibble
-    // and CE# rising, modelling (in cycle-count terms, not real ns -- see
-    // the block below) a real chip's finite output-hold-time-after-CE#
-    // requirement. This model previously had NO such requirement at all,
-    // which is why every cocotb suite using it was structurally blind to
-    // the same-cycle CE#-deassert/final-nibble-capture pattern static RTL
-    // review found in psram_buf_ctrl.v's three read state machines. Set to
-    // 0 to restore the old (unenforced) behaviour.
-    parameter CE_HOLD_CYCLES = 1
+    // Open Risks #72: CE# must not rise until the last read-data nibble the
+    // controller USES has been held for this many forwarded-SCK cycles (cycle
+    // count, not ns; psram_model_pins.v checks ns timing). The model cannot
+    // see which nibble is used, so it relies on psram_buf_ctrl's two read
+    // lengths, RD_NIB_DEL and RD_NIB_BURST, plus the RD_CAPTURE_LAG nibble
+    // still in trouper_top's pad capture flop when the last one is consumed.
+    // CE# rising with at least `length` nibbles launched but fewer than
+    // length + RD_CAPTURE_LAG + CE_HOLD_CYCLES is the #72 pattern and is
+    // fatal. The current RTL launches length + 2; the last is spare and a CE#
+    // rise may cut it short (Open Risks #90). Lower counts are aborted bursts.
+    // 0 disables the check.
+    parameter CE_HOLD_CYCLES = 1,
+    parameter RD_NIB_DEL   = 4,    // SC delay read: 2 bytes
+    parameter RD_NIB_BURST = 16,   // replay and debug reads: 8 bytes
+    parameter RD_CAPTURE_LAG = 1
 ) (
     input  wire        clk_32m,
     input  wire        rst_n,
@@ -68,9 +75,7 @@ module psram_model #(
     reg        is_read;
     reg        oe_released;     // saw sio_oe go to 0 during a read
     reg [5:0]  rd_skip;         // countdown after bus release before driving data
-    reg [3:0]  rd_started;      // read-data nibble index once launched (0 = not yet)
-    reg [7:0]  cyc_since_rd;    // cycles since the last valid read nibble was launched
-    reg        hold_violation;  // CE_HOLD_CYCLES violated -- sio_in forced to X next cycle
+    reg [5:0]  rd_started;      // read-data nibbles launched (0 = not yet)
 
     // 2026-09-14 fix: `sck` (as wired from the testbench) is a live
     // `sck_en_q & clk` signal derived combinationally from the exact same
@@ -109,40 +114,34 @@ module psram_model #(
             is_read     <= 1'b0;
             oe_released <= 1'b0;
             rd_skip     <= 6'd0;
-            rd_started  <= 4'd0;
+            rd_started  <= 6'd0;
             sio_in      <= 4'h0;
-            cyc_since_rd   <= 8'd0;
-            hold_violation <= 1'b0;
         end else begin
             if (ce_n) begin
-                // Idle / between transactions. Open Risks #72 (2026-09-14):
-                // if a read was in flight and CE# rose fewer than
-                // CE_HOLD_CYCLES after the last valid nibble was launched,
-                // flag it -- sio_in is corrupted to X below, from next cycle.
-                if (active && is_read && oe_released &&
-                    (cyc_since_rd < CE_HOLD_CYCLES[7:0])) begin
-                    hold_violation <= 1'b1;
+                // Idle / between transactions.
 `ifndef SYNTHESIS
-                    $display("%0t %m: PSRAM_MODEL CE_HOLD_CYCLES VIOLATION -- ce_n rose %0d cycle(s) after the last read-data nibble launch (need >= %0d). Modelling as a corrupted read.",
-                              $time, cyc_since_rd, CE_HOLD_CYCLES);
-`endif
-                end else begin
-                    hold_violation <= 1'b0;
+                if (active && is_read && oe_released && CE_HOLD_CYCLES != 0 &&
+                    ((rd_started >= RD_NIB_DEL &&
+                      rd_started <  RD_NIB_DEL + RD_CAPTURE_LAG + CE_HOLD_CYCLES) ||
+                     (rd_started >= RD_NIB_BURST &&
+                      rd_started <  RD_NIB_BURST + RD_CAPTURE_LAG + CE_HOLD_CYCLES))) begin
+                    $display("%0t %m: PSRAM_MODEL CE_HOLD VIOLATION -- ce_n rose after %0d read nibbles, no %0d-cycle hold on the last used one",
+                             $time, rd_started, CE_HOLD_CYCLES);
+                    $fatal(1, "psram_model: CE# hold violation");
                 end
+`endif
                 active      <= 1'b0;
                 nib         <= 6'd0;
                 is_write    <= 1'b0;
                 is_read     <= 1'b0;
                 oe_released <= 1'b0;
-                rd_started  <= 4'd0;
-                cyc_since_rd<= 8'd0;
+                rd_started  <= 6'd0;
             end else if (sck_en) begin
                 // Only advance on a forwarded-SCK rising edge.  CE# may stay
                 // low while the controller deliberately holds SCK low during
                 // the write-termination interval.
                 active <= 1'b1;
                 nib    <= nib + 6'd1;
-                hold_violation <= 1'b0;
 
                 // ---- Command + address assembly (first 8 nibbles) ----
                 if (nib == 6'd0) cmd[7:4] <= sio_out;
@@ -165,29 +164,15 @@ module psram_model #(
                         if (!oe_released) begin
                             oe_released  <= 1'b1;
                             rd_skip      <= RD_LAUNCH_SKIP[5:0];
-                            cyc_since_rd <= 8'd0;
                         end else if (rd_skip != 6'd0) begin
                             rd_skip      <= rd_skip - 6'd1;
-                            cyc_since_rd <= cyc_since_rd + 8'd1;
                         end else begin
                             sio_in       <= mem[rd_naddr];   // clean registered read
-                            rd_started   <= rd_started + 4'd1;
-                            cyc_since_rd <= 8'd0;
+                            rd_started   <= rd_started + 6'd1;
                         end
                     end
                 end
-            end else if (active && is_read && oe_released) begin
-                // The controller deliberately stops SCK for the final
-                // capture/CE# hold interval.  That quiet cycle still counts
-                // toward the PSRAM output-hold margin; it must not be lost
-                // merely because no forwarded clock edge occurred.
-                cyc_since_rd <= cyc_since_rd + 8'd1;
             end
-            // If the previous cycle flagged a hold-time violation, corrupt
-            // sio_in from this cycle on. Placed last so it takes priority
-            // over any read-data write above (there shouldn't normally be
-            // one on the cycle right after CE# rose, but keep this explicit).
-            if (hold_violation) sio_in <= 4'bxxxx;
         end
     end
 
@@ -200,7 +185,7 @@ module psram_model #(
 `ifndef SYNTHESIS
     always @(sio_out or ce_n or sio_oe) begin
         if (rst_n === 1'b1 && $time > 0 && sck === 1'b1)
-            $error("psram_model: PSRAM pad changed while SCK high @ %0t (same-edge launch regression?)", $time);
+            $fatal(1, "psram_model: PSRAM pad changed while SCK high @ %0t (same-edge launch regression?)", $time);
     end
 `endif
 

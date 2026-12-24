@@ -229,7 +229,8 @@ async def run_scenario(dut, sf, bw_khz, *, full):
         if (await spi_read(dut, 0x02)) & 0x01:
             lock_ok = True
             break
-        if poll_i < 5 or poll_i % max(1, max_polls // 10) == 0:
+        # (the netlist has no internal names: cocotb/netlist_gls)
+        if hasattr(dut.u_dut, "u_psram") and poll_i < 5:
             del_rdy  = int(dut.u_dut.u_psram.del_rdy.value)
             sym_cnt  = int(dut.u_dut.u_sc.sym_cnt.value)
             acc_ci0  = dut.u_dut.u_sc.acc_ci0.value

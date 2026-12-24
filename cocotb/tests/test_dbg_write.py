@@ -51,7 +51,7 @@ RD_TRIG   = 0x01   # PSRAM_DBG_CTRL[0]
 DBG_BUSY  = 0x80   # PSRAM_DBG_CTRL[7]
 # 0x8000 (32 KiB): comfortably past the circular-capture write pointer's reach
 # inside a test horizon of a few hundred samples (~few KB from wr_ptr=0), and
-# inside the behavioural psram_model's 64 KiB nibble memory so _model_byte()
+# inside the behavioural psram_model's nibble memory so _model_byte()
 # can cross-check.  The highest address any test touches is BASE + 0x3000 + 8*N.
 BASE      = 0x8000
 

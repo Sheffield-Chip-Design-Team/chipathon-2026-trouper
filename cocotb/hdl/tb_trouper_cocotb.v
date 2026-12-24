@@ -4,9 +4,9 @@
 `default_nettype none
 
 module tb_trouper_cocotb #(
-    // The default keeps short regressions compact.  Long measured captures
-    // override this to model enough non-wrapping PSRAM address space.
-    parameter integer PSRAM_ADDR_BITS = 16
+    // Full APS6404L size, so no SC delay or replay distance can alias
+    // (see psram_model.v).
+    parameter integer PSRAM_ADDR_BITS = 23
 ) (
     input  wire        IQ_CLK,
     input  wire        RESETB,
@@ -347,8 +347,16 @@ module tb_trouper_cocotb #(
         // instead (hierarchical testbench-only peek; not a DUT port
         // change) for its main transaction logic -- race-free since it
         // isn't derived from the clock it's sampled against.
+`ifdef TROUPER_GLS
+        // Netlist: no internal names to peek. Only the pin-driven
+        // psram_model_pins.v is used there, and it ignores sck_en.
+        .sck_en  (1'b0)
+`else
         .sck_en  (u_dut.psram_sck_en_q)
+`endif
     );
+
+`ifndef TROUPER_GLS
 
     // ---- Sample-counter agreement check (every suite on this harness) ------
     // trouper_top keeps three counters of the same dcr_valid samples:
@@ -394,6 +402,8 @@ module tb_trouper_cocotb #(
             end
         end
     end
+
+`endif
 
     // The GF180 bi_t cell leaves IE=OE=1 uncharacterized.  Keep this
     // top-level check in the functional PSRAM wrapper, independent of the
