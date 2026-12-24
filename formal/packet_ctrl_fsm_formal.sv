@@ -301,4 +301,23 @@ module packet_ctrl_fsm_formal (
         if (rst_n && W_missed_q_q && !lock_edge_q)
             a_wmissed_q_sticky: assert (W_missed_q);
 
+
+    // ---- 2026-12 gap review: no-deadlock / progress (every state exits when its counter expires) ----
+    always @(posedge clk) if (rst_n && rstn_q) begin
+        if (armed_q && iq_tick_q && state_q != ST_ACQ_SETUP) begin
+            if (pkt_cnt_q   != 0) n_pkt_dec:   assert (pkt_cnt   == pkt_cnt_q   - 23'd1);
+            if (acq_cnt_q   != 0) n_acq_dec:   assert (acq_cnt   == acq_cnt_q   - 20'd1);
+            if (wpend_cnt_q != 0) n_wpend_dec: assert (wpend_cnt == wpend_cnt_q - 20'd1);
+        end
+        if (state_q == ST_PAYLOAD_ACTIVE && pkt_cnt_q == 0) n_payload_exit: assert (state == ST_IDLE);
+        if (state_q == ST_PREAMBLE_ACQ && acq_cnt_q == 0)   n_acq_exit:     assert (state != ST_PREAMBLE_ACQ);
+        if (state_q == ST_W_PENDING && wpend_cnt_q == 0)    n_wpend_exit:   assert (state == ST_PAYLOAD_ACTIVE);
+        // loads are bounded: acq/wpend <= 15*16384+5*16384+1, pkt <= 255*16384+1
+        n_acq_bound:   assert (acq_cnt   <= 20'd278529);
+        n_wpend_bound: assert (wpend_cnt <= 20'd327681);
+        n_pkt_bound:   assert (pkt_cnt   <= 23'd4177921);
+        c_exit_pl: cover (state_q == ST_PAYLOAD_ACTIVE && pkt_cnt_q == 0);
+        c_exit_wp: cover (state_q == ST_W_PENDING && wpend_cnt_q == 0);
+        c_exit_aq: cover (state_q == ST_PREAMBLE_ACQ && acq_cnt_q == 0);
+    end
 endmodule

@@ -1,0 +1,18 @@
+# sd_decimator_poly: all four branch valids fire together, exactly once every 64 clocks (unbounded).
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 300
+[engines]
+prove: abc pdr
+cover: smtbmc
+[script]
+read_verilog -sv sd_decimator_poly.v
+read_verilog -sv -formal dec_fv.sv
+prep -top dec_fv
+[files]
+../../src/decimator/sd_decimator_poly.v
+dec_fv.sv

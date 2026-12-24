@@ -1,0 +1,11 @@
+# sd_remod_multiplierless: with the loop input within +-404, integrator 1 never reaches its
+# positive clamp (unbounded).
+[options]
+mode prove
+[engines]
+abc pdr
+[script]
+read_verilog -sv -formal sd_remod_s1.v
+prep -top sd_remod_multiplierless
+[files]
+build/sd_remod_s1.v

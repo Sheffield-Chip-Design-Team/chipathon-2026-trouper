@@ -1,0 +1,16 @@
+# reg_bank: reset values, write locks, isolation between registers.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+cover: mode cover
+depth 12
+[engines]
+smtbmc
+[script]
+read_verilog -sv -formal reg_bank.v rb_fv.sv
+prep -top rb_fv
+[files]
+../../src/control/reg_bank.v
+rb_fv.sv

@@ -1,0 +1,12 @@
+# Complete CE#/SIO output-enable map of psram_buf_ctrl as a function of (state, kind, sub),
+# with NO environment assumptions (blind_en, qspi_owner, rd_wait_trim all free).
+[options]
+mode prove
+depth 6
+[engines]
+smtbmc
+[script]
+read_verilog -sv -formal psram_buf_ctrl_pinmap.v
+prep -top psram_buf_ctrl
+[files]
+build/psram_buf_ctrl_pinmap.v

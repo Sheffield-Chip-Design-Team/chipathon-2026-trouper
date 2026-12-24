@@ -1,0 +1,16 @@
+# EXPECTED TO FAIL (open issue): the repo's packet-mode PSRAM checker with its assumption
+# m_buf_active_implies_packet_active relaxed to what trouper_top really provides
+# (packet_active may fall up to 2 clocks before packet_end clears buf_active).
+# run.sh builds the relaxed copy from ../psram_buf_ctrl_formal.sv; repo assertion
+# a_buf_active_needs_en then fails.
+[options]
+mode bmc
+depth 110
+[engines]
+abc bmc3
+[script]
+read_verilog -sv -formal psram_buf_ctrl.v psram_buf_ctrl_formal_relaxed.sv
+prep -top psram_buf_ctrl
+[files]
+../../src/control/psram_buf_ctrl.v
+build/psram_buf_ctrl_formal_relaxed.sv

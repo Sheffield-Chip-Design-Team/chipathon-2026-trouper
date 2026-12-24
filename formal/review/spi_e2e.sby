@@ -1,0 +1,21 @@
+# SPI slave end to end, unbounded (pdr): the byte written to reg_bank is the MOSI byte,
+# write/read addresses are the current address, every MISO bit is the addressed read data.
+# The repo checker's own assertions are turned into covers in this copy (they are proved,
+# bounded, by formal/spi_slave.sby); only the n_* properties are proved here.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 100
+multiclock on
+[engines]
+prove: abc pdr
+cover: smtbmc
+[script]
+read_verilog -sv -formal spi_slave.v spi_slave_formal.sv
+prep -top spi_slave
+[files]
+../../src/control/spi_slave.v
+spi_slave_formal.sv

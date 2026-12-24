@@ -1,0 +1,11 @@
+# training_acc: multiplier and accumulate operands are 3 clocks old at capture (8x8 products abstracted).
+[options]
+mode prove
+depth 6
+[engines]
+smtbmc
+[script]
+read_verilog -formal -DR3FORMAL -DR3_PROVE training_acc_mcp.v
+prep -top training_acc
+[files]
+build/training_acc_mcp.v

@@ -1,0 +1,18 @@
+# sc_detector: its sample counter never loses or double-counts an iq_valid (unbounded).
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 140
+[engines]
+prove: abc pdr
+cover: smtbmc
+[script]
+read_verilog -sv -formal sc_detector_count.v
+read_verilog -sv -formal sc_fv.sv
+prep -top sc_fv
+[files]
+build/sc_detector_count.v
+sc_fv.sv

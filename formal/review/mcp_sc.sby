@@ -1,0 +1,11 @@
+# sc_detector: TDM operands, product and accumulator are 3 clocks old at capture (product abstracted).
+[options]
+mode prove
+depth 6
+[engines]
+smtbmc
+[script]
+read_verilog -formal -DR3FORMAL -DR3_PROVE sc_detector_mcp.v
+prep -top sc_detector
+[files]
+build/sc_detector_mcp.v
