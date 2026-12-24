@@ -1,6 +1,0 @@
-PASS DIV=1: cold/warm reset, interrupted write, 38 init reset points; exits=44 resets=56 entries=45
-/foss/designs/psram_reset_main_20261216/rtl-test/tb/tb_psram_reset_recovery.sv:140: $finish called at 94656250 (1ps)
-PASS DIV=2: cold/warm reset, interrupted write, 76 init reset points; exits=87 resets=110 entries=88
-/foss/designs/psram_reset_main_20261216/rtl-test/tb/tb_psram_reset_recovery.sv:140: $finish called at 314031250 (1ps)
-PASS DIV=4: cold/warm reset, interrupted write, 152 init reset points; exits=175 resets=220 entries=176
-/foss/designs/psram_reset_main_20261216/rtl-test/tb/tb_psram_reset_recovery.sv:140: $finish called at 1120656250 (1ps)

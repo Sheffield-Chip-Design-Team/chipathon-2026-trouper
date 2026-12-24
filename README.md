@@ -5,15 +5,17 @@ This project aims to implement Maximal Ratio Combining, a form of MIMO, by combi
 
 The application would be for indoor LoRa gateways in order to improve resilience and further reduce the transmit power of low-energy LoRa nodes such as IoT sensors for the power saving benefit.
 
-Designed to work with Grouper SOC #99 for additional software features or as a standalone block.
+Trouper is a standalone block: an external host computes the combining weights over SPI. The planned interface to the Grouper SoC (#99) was removed because Grouper did not tape out, although the system diagram below still shows it.
+
+Besides packet-triggered combining, the chip has a blind block-combining mode (`BLIND_EN`, see the [Register Map](planning/Register%20Map.md)) that combines continuously without waiting for packet detection.
 
 ![System Diagram of "Trouper" project](reports/Trouper_System_Diagram.drawio.png)
 
 ## Layout
 
-![Trouper final layout (trouper_top, GF180MCU, A40 slot)](final/render/trouper_top.png)
+![Taped-out trouper_top layout, GF180MCU, A40 slot, coloured by metal layer](reports/trouper_top_taped_out.png)
 
-Signed-off layout, GDS and reports are in [final/](final/README.md).
+Taped out on 21 December 2026 from P&R job 9813. The GDS and reports are in [final/](final/README.md). Timing was signed off at the typical corner (setup) and all corners (hold); 32 MHz is not guaranteed on slow silicon.
 
 ## Test Plans
 
@@ -35,7 +37,7 @@ rtl-test/               Verilog RTL + OpenLane/LibreLane P&R configs (legacy/blo
   rtl/                  RTL source files (synthesisable)
   tb/                   Simulation testbenches (tb_*.v)
   scripts/              Run scripts for P&R and simulation jobs
-  ol_mimo_rx_top/       Top-level P&R (config_current.json is the active config)
+  ol_trouper_top/       Top-level P&R runs and audits (config is src/config/trouper_top.json)
   ol_picorv32*/         PicoRV32 core and wrapper P&R configs (several variants)
 sim/                    Python behavioral models and tests
   models/               Bit-true DSP component models (fixed.py, decimator.py, receiver.py, …)
@@ -56,7 +58,7 @@ resources/              Datasheets (SX1257, SX1302, APS6404L PSRAM)
 ip/                     Third-party IPs (picorv32, AS/OCD SRAM macros, gf180mcu_as_sc_mcu7t3v3)
 ```
 
-Block-level P&R directories have been removed — synthesis is now hierarchical at the top level (`ol_mimo_rx_top`). Run outputs (`rtl-test/ol_*/runs/`) live on NFS and are referenced via symlinks; they are git-ignored.
+Block-level P&R directories have been removed — synthesis is now hierarchical at the top level (`ol_trouper_top`). Run outputs (`rtl-test/ol_*/runs/`) live on NFS and are referenced via symlinks; they are git-ignored.
 
 ---
 

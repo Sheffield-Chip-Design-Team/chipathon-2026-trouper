@@ -1,9 +1,0 @@
-<testsuites name="results">
-  <testsuite name="all" package="all">
-    <property name="random_seed" value="1797456201" />
-    <testcase name="test_replay_missed_late_commit" classname="test_psram_ops" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_psram_ops.py" lineno="79" time="5.021443843841553" sim_time_ns="12412000.0" ratio_time="2471799.0255377335" />
-    <testcase name="test_dbg_readback_content" classname="test_psram_ops" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_psram_ops.py" lineno="145" time="0.2017345428466797" sim_time_ns="479375.0" ratio_time="2376266.321253321" />
-    <testcase name="test_dbg_readback_multisample_stream" classname="test_psram_ops" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_psram_ops.py" lineno="226" time="0.3890523910522461" sim_time_ns="929250.0" ratio_time="2388495.7948381053" />
-    <testcase name="test_dbg_write_readback_roundtrip" classname="test_psram_ops" file="/foss/designs/psram_reset_main_20261216/cocotb/tests/test_psram_ops.py" lineno="303" time="0.20702886581420898" sim_time_ns="492500.0" ratio_time="2378895.32004671" />
-  </testsuite>
-</testsuites>

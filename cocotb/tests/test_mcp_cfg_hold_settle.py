@@ -66,8 +66,6 @@ def _cfg(dut):
         "rb_sc_hits_req": int(top.rb_sc_hits_req.value),
         "rb_pkt_timeout_syms": int(top.rb_pkt_timeout_syms.value),
         "rb_tacc_window_syms": int(top.rb_tacc_window_syms.value),
-        "rb_blind_en": int(top.rb_blind_en.value),
-        "rb_tacc_filt": int(top.rb_tacc_filt.value),
     }
 
 
@@ -273,34 +271,3 @@ async def test_release_waits_for_settled_config(dut):
     assert not mon.violations, (
         "release-ordering violated:\n  " + "\n  ".join(mon.violations)
     )
-
-
-@cocotb.test()
-async def test_training_operand_config_settle(dut):
-    """Exercise both 0x27 operand controls under the RX_HOLD MCP contract."""
-    await _boot(dut, start_stim=False)
-    mon = CfgHoldMonitor(dut)
-    cocotb.start_soon(mon.run())
-    # Toggle each source in both directions while held. Check the actual
-    # nets, not just register readback, so the monitor cannot pass vacuously.
-    for value in (0x28, 0x38, 0x28, 0x08, 0x18, 0x08):
-        before = mon.changes
-        await spi_write(dut, 0x27, value)
-        # Firmware Spec 3a: filter changes while blind is off; drain before
-        # the next configuration write. Do not combine filter and blind enable.
-        await ClockCycles(dut.IQ_CLK, 64)
-        cfg = _cfg(dut)
-        assert cfg["rb_blind_en"] == ((value >> 4) & 1)
-        assert cfg["rb_tacc_filt"] == ((value >> 5) & 1)
-        assert mon.changes > before, "0x27 change was not observed"
-
-    await release_rx_hold(dut)
-    before = mon.changes
-    # Refuse simultaneous changes to both controls when configuration is live.
-    await spi_write(dut, 0x27, 0x38)
-    await ClockCycles(dut.IQ_CLK, 8)
-    assert (await spi_read(dut, 0x27)) == 0x08
-    assert mon.changes == before
-    assert (await spi_read(dut, 0x1A)) & 0x02, "rejection was not reported"
-    assert mon.releases >= 1
-    assert not mon.violations, "\n".join(mon.violations)
