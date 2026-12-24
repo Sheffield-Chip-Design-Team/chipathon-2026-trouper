@@ -273,7 +273,9 @@ This is the primary weight path in the current architecture.
 - trigger on `IRQ_TRAINING_DONE`
 - read `Z_j` and `Z_SHIFT`
 - apply calibration coefficients
-- compute weights
+- compute weights: the eigenvector method or `W_k = Z_0k` (not `conj(Z_0k)`;
+  the combiner computes `Σ w_k·x_k`)
+- scale the weights so the combiner output does not clip
 - write `W` shadow bank
 - pulse `W_COMMIT`
 - handle missed-deadline behavior explicitly

@@ -7,7 +7,7 @@ RX path control block. See [Non-FFT LoRa Frontend Proposal](../Non-FFT%20LoRa%20
 
 > **Reconciliation note (2026-07-26).** This document had drifted a long way from the
 > RTL: it described a 4-state FSM (there are 5), a `W_ACTIVE` shadow bank (no such bank
-> exists), `W_valid` persisting across packets (it is cleared at every packet end), a
+> exists), `W_valid` persisting across packets (it is cleared at every packet end; an IDLE commit is the exception, see below), a
 > `W_commit` arriving mid-packet being deferred to IDLE (it is applied immediately), the
 > FSM commanding the PSRAM controller through `psram_packet_arm`/`psram_replay_start`/
 > `psram_abort`/`payload_rd_base` (all deleted; `psram_buf_ctrl` self-sequences),
@@ -150,9 +150,11 @@ There is **no `W_ACTIVE` bank.** The combiner reads the live W register bank
 during the lock are rejected with sticky `W_WR_REJECTED` (0x1E[5]). See TRPR-PCF-004 /
 TRPR-MRC-004.
 
-**`W_valid` does not persist across packets.** It is cleared on the `pkt_cnt` timeout
-path into IDLE, so every packet must earn its own `W_COMMIT`; there is no carry-over of
-an older weight vector. (Earlier revisions of this document claimed the opposite.)
+**`W_valid` persistence.** It is cleared on the `pkt_cnt` timeout path into IDLE
+and by reset. A commit that lands after that is applied in IDLE, so `W_valid`
+carries into the next packet: that packet combines with the old vector and its
+shadow writes are rejected (Open Risks #62, issue #73). Commit only during the
+packet the weights were computed for.
 
 ---
 

@@ -413,7 +413,7 @@ module reg_bank (
                     8'h77: if (!packet_active) replay_delay_samples[7:0]  <= wdata; // blocked during active packet
                     8'h78: if (!packet_active) replay_delay_samples[15:8] <= wdata; // blocked during active packet
                     // Packet-gated (Open Risks #77): replay burst is 58+trim clocks of a
-                    // 64-clock sample, so a mid-packet change (or trim >= 7) overruns
+                    // 64-clock sample, so a mid-packet change (or trim >= 5) overruns
                     // every replay sample.  Not clamped: larger values stay usable for
                     // capture-only/debug-read bring-up.
                     8'h7A: if (!packet_active) psram_rd_trim <= wdata[3:0];

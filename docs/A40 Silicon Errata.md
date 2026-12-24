@@ -30,7 +30,7 @@ Hardware fixes are tracked in separate `next-silicon` issues.
 | [#78](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/78) | Out-of-range `SF_CFG` and `SC_THR` are accepted | `SF_CFG` 7 to 12, `SC_THR` at most `0x0FFF`, change under `RX_HOLD` | Enforced |
 | [#79](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/79) | SPI reads are not synchronised and multi-byte values have no snapshot | Read changing status twice and compare. Read multi-byte values only when their source is stopped | Status confirm-read |
 | [#80](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/80) | Detector, replay and accumulator limits (overlapping packets, `REPLAY_BACKDATE=3`, `SC_ANT_SEL=2`, near-guard noise) | `SC_HITS_REQ=2`, `REPLAY_BACKDATE=1`, keep accumulator headroom | Partial: saturated blocks are dropped |
-| [#81](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/81) | Documents disagree with the RTL, including `RX_HOLD` release, weight conjugation and combiner headroom | Release `RX_HOLD` after configuration. Scale weights | Done |
+| [#81](https://github.com/Sheffield-Chip-Design-Team/chipathon-2026-trouper/issues/81) | Bring-up rules the earlier documents got wrong: `RX_HOLD` release, weight conjugation and combiner headroom | Release `RX_HOLD` after configuration. Scale weights | Done |
 
 `fpga-emul/sw/main.c` (FPGA bench firmware) and `firmware/picorv32/main.c`
 (legacy, the chip has no CPU) do **not** implement the #73 guard. Do not reuse

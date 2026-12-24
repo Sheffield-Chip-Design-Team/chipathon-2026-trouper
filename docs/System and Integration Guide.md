@@ -125,6 +125,10 @@ bring-up (see Register Map `0x72`–`0x76` section).
 
 This is the minimum path from power-on to a first locked/replayed packet,
 driving everything from the host RPi over SPI (no Grouper firmware needed).
+For the taped-out chip, read [A40 Silicon Errata](A40%20Silicon%20Errata.md) first.
+
+**`RX_HOLD` (`0x1A`) resets to 1. The receiver never locks until you write
+`0x1A = 0x00` after configuration (step 5).**
 
 1. **Power up** both rails at 3.3 V with `RESETB` held low; release
    `RESETB` only after both rails and the PSRAM's own power-up transient
@@ -143,18 +147,23 @@ driving everything from the host RPi over SPI (no Grouper firmware needed).
    `PSRAM_STATUS.INIT_DONE` (`0x71[3]`). This is required even if you don't
    care about same-packet replay — PSRAM is also the SC detector's delay
    line, so `sc_lock` cannot fire without it.
-5. **Wait for acquisition**: poll `IRQ_STATUS` (`0x02`) bit 0
+5. **Release `RX_HOLD`**: write `0x1A = 0x00`.
+6. **Wait for acquisition**: poll `IRQ_STATUS` (`0x02`) bit 0
    (`IRQ_CORR_LOCK`), or watch the `IRQ_OUT` pad. Remember the SC correlator
    only evaluates the antenna selected by `sc_ant_sel` (default 0) — if
    that antenna is dead or deep-faded on your bench setup, acquisition will
    silently never happen (Open Risks #9).
-6. **On `IRQ_TRAINING_DONE`** (`IRQ_STATUS` bit 1): read the `Z_kl`/`Z_kk`
+7. **On `IRQ_TRAINING_DONE`** (`IRQ_STATUS` bit 1): read the `Z_kl`/`Z_kk`
    bank (`0x40`–`0x6F`), compute weights externally (see
    `sim/models/eigvec_fw.py` for the reference algorithm), write them to
    `W_SHADOW` (`0x30`–`0x3F`, burst write is convenient here), then pulse
-   `WGT_CTRL.W_COMMIT` (`0x1E[0]`).
-7. **Monitor `PACKET_STATUS`** (`0x1C`) / `IRQ_STATUS` for `PACKET_DONE`,
-   then repeat from step 5 for the next packet — `sc_lock` re-arms
+   `WGT_CTRL.W_COMMIT` (`0x1E[0]`). The combiner computes `Σ w_k·x_k`, so the
+   weights must already be conjugated, and scaled down enough that the output
+   does not clip (inputs at the gain-control target clip about two thirds of
+   samples with full-scale weights). Commit only while the same packet is
+   waiting for weights (see the errata, #73).
+8. **Monitor `PACKET_STATUS`** (`0x1C`) / `IRQ_STATUS` for `PACKET_DONE`,
+   then repeat from step 6 for the next packet — `sc_lock` re-arms
    automatically at packet end.
 
 For a debug-only bring-up (confirming the RX chain sees real samples before
