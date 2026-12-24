@@ -24,7 +24,7 @@
 #         /foss/designs/cocotb/run_toplevel_regression_sge.sh
 #
 # Environment:
-#   SUITE_GROUPS  core | capture | xfail | padring | all | "core padring"  (default core)
+#   SUITE_GROUPS  core | capture | xfail | padring | gap | all | "core padring"  (default core)
 #   SUITES        explicit space-separated list; overrides SUITE_GROUPS
 #   JOBS          suites run concurrently (default 1; each needs ~1 core)
 #   DESIGN_ROOT   repo mount            (default /foss/designs)
@@ -71,6 +71,12 @@ SUITES_XFAIL="pkt_timeout_states dbg_qpi_busy packet_end_capture"
 # submit keeps its turnaround -- run with SUITE_GROUPS=padring (or =all).
 SUITES_PADRING="padring_integration"
 
+# 2026-12 verification gap review (reports/verification-gap-review-2026-12.md). Own group:
+# the e2e_* firmware-flow suites are long. gap_issues* hold expect_fail contract tests for
+# open issues, so the whole group is green on the current RTL. Run with SUITE_GROUPS=gap.
+SUITES_GAP="gap_ctrl gap_psram_pins gap_psram_trim gap_sc gap_tacc gap_dec gap_remod \
+gap_issues gap_issues_sc e2e_flow e2e_extra e2e_limits e2e_headroom"
+
 # Per-suite extra make arguments. trouper_capture is the only suite whose
 # in-test defaults do not land on a packet burst -- the window below was
 # located with cocotb/tests/sweep_captures.py against this specific file, and
@@ -103,8 +109,9 @@ else
         capture) SELECTED="$SELECTED $SUITES_CAPTURE" ;;
         xfail)   SELECTED="$SELECTED $SUITES_XFAIL" ;;
         padring) SELECTED="$SELECTED $SUITES_PADRING" ;;
+        gap)     SELECTED="$SELECTED $SUITES_GAP" ;;
         all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING" ;;
-        *) echo "unknown group '$g' (want: core, capture, xfail, padring, all)"; exit 2 ;;
+        *) echo "unknown group '$g' (want: core, capture, xfail, padring, gap, all)"; exit 2 ;;
         esac
     done
 fi
@@ -117,7 +124,7 @@ UNASSIGNED=""
 for mk in "$DESIGN_ROOT"/cocotb/*/Makefile; do
     [ -e "$mk" ] || continue
     d=$(basename "$(dirname "$mk")")
-    case " $SUITES_CORE $SUITES_CAPTURE $SUITES_XFAIL $SUITES_PADRING " in
+    case " $SUITES_CORE $SUITES_CAPTURE $SUITES_XFAIL $SUITES_PADRING $SUITES_GAP " in
         *" $d "*) ;;
         *) UNASSIGNED="$UNASSIGNED $d" ;;
     esac

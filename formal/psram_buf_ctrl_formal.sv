@@ -129,12 +129,23 @@ module psram_buf_ctrl_formal (
         if (!rst_n) psram_en_stable_q <= 1'b0;
         else        psram_en_stable_q <= psram_en;
 
-    always @(posedge clk_32m)
-        if (rst_n && buf_active)
-            m_buf_active_implies_packet_active: assume (packet_active);
+    // Issue #74: at packet end trouper_top drops packet_active up to 2 clocks
+    // before packet_end clears buf_active (formal/review/glue_buf_active.sby
+    // shows the shorter form is false), so assume only that much.
+    reg packet_active_q1, packet_active_q2;
+    always @(posedge clk_32m or negedge rst_n)
+        if (!rst_n) {packet_active_q2, packet_active_q1} <= 2'b00;
+        else        {packet_active_q2, packet_active_q1} <= {packet_active_q1, packet_active};
 
     always @(posedge clk_32m)
-        if (rst_n && packet_active)
+        if (rst_n && buf_active)
+            m_buf_active_implies_packet_active: assume (packet_active || packet_active_q1 || packet_active_q2);
+
+    always @(posedge clk_32m)
+        // Also held through the 2-clock packet-end tail (packet_active already
+        // low, so the 0x70 write gate is open). The RTL does NOT guarantee this:
+        // it is the host rule in docs/A40 Silicon Errata.md (#74).
+        if (rst_n && (packet_active || packet_active_q1 || packet_active_q2))
             m_psram_en_stable_in_packet: assume (psram_en == psram_en_stable_q);
 
     // -----------------------------------------------------------------------

@@ -1,0 +1,20 @@
+# EXPECTED TO FAIL (open issue): packet_ctrl_fsm + psram_buf_ctrl + the trouper_top glue.
+# g_buf_active_implies_packet_active is the assumption both PSRAM proofs rest on
+# (m_buf_active_implies_packet_active); the real glue breaks it for 2 clocks at packet end.
+[tasks]
+bmc
+cover
+[options]
+bmc: mode bmc
+cover: mode cover
+depth 230
+[engines]
+smtbmc
+[script]
+read_verilog -sv psram_buf_ctrl.v packet_ctrl_fsm.v
+read_verilog -sv -formal glue_fv.sv
+prep -top glue_fv
+[files]
+../../src/control/psram_buf_ctrl.v
+../../src/control/packet_ctrl_fsm.v
+glue_fv.sv

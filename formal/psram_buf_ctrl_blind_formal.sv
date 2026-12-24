@@ -38,6 +38,12 @@ module psram_buf_ctrl_blind_formal (
     initial assume (!rst_n);
 
     reg psram_en_q;
+    // Issue #74: packet_active may fall up to 2 clocks before buf_active.
+    reg packet_active_q1, packet_active_q2;
+    always @(posedge clk_32m or negedge rst_n)
+        if (!rst_n) {packet_active_q2, packet_active_q1} <= 2'b00;
+        else        {packet_active_q2, packet_active_q1} <= {packet_active_q1, packet_active};
+
     always @(posedge clk_32m or negedge rst_n)
         if (!rst_n) psram_en_q <= 1'b0; else psram_en_q <= psram_en;
 
@@ -45,7 +51,7 @@ module psram_buf_ctrl_blind_formal (
         if (rst_n) begin
             m_sf_valid_range: assume (sf >= 4'd7 && sf <= 4'd12);
             m_sample_shift_valid_range: assume (sample_shift == 2'd1 || sample_shift == 2'd2);
-            if (buf_active)     m_buf_active_implies_packet_active: assume (packet_active);
+            if (buf_active)     m_buf_active_implies_packet_active: assume (packet_active || packet_active_q1 || packet_active_q2);
             if (packet_active)  m_psram_en_stable_in_packet: assume (psram_en == psram_en_q);
             if (buf_base_valid) m_sc_lock_level_held: assume (!(sc_lock && !sc_lock_prev));
             // Blind mode needs a non-zero delay (Register Map 0x77/0x78):
