@@ -1,8 +1,12 @@
 # Verification gap review, December 2026
 
-Independent review of the signed-off `final/` layout (GDS md5 as in `final/README.md`) and of
-the verification behind it. This branch adds tests, proofs and check scripts only. No file
-under `src/` or `final/` is changed.
+Independent review of the taped-out A40 silicon (job 9813, taped out 2026-12-21; `main` at
+95803ec) and of the verification behind it. This branch adds tests, proofs and check scripts
+only. No file under `src/` or `final/` is changed.
+
+The review started on the previous `main` (job 10571, not taped out) and every check was then
+re-run on job 9813. All numbers below are for job 9813. Since the chip is fabricated, the open
+issues are bring-up rules, firmware workarounds and input for a future revision.
 
 ## What this branch adds
 
@@ -25,10 +29,10 @@ Severity is the risk to working silicon from the current `final/` layout.
 
 | # | Severity | Issue | Evidence in this branch |
 |---|---|---|---|
-| 1 | Blocker | Layout is 1675 x 1110 um; the organisers' ACV block has been 1620 x 1110 um since 2026-11-06 | organisers' pad-ring tool run on this repo |
-| 2 | High | The sign-off SDC gives a 3-clock budget to paths that are 1-clock in the RTL. Real typical slack on the decimator CIC comb is +1.77 ns, not the reported +3.05 ns; it fails by 29.7 ns at SS 125 C and 11.6 ns at SS -40 C | `tools/signoff_checks/sta_mcp_single_cycle.tcl`; `formal/review/mcp_*` prove the data operands are genuinely 3-clock, so only control and capture paths are affected |
-| 3 | High | VSS Metal4 ring and its Via4 stack carry about 2.5x the DC current-density limit when current enters only at the six real pad landings; IR drop is 49 mV (VDD) + 44 mV (VSS), comparable to the remaining typical timing margin of issue 2 | PDN solve on the routed grid (not in this branch) |
-| 4 | High | 32 MHz is not met at either slow corner. First path exercised after reset: the re-modulator's one-clock feedback loop, -13.4 ns at SS 125 C | `tools/signoff_checks/sta_remod_loop.tcl` |
+| 1 | Withdrawn | Layout width versus the ACV block. Wrong: A40 stayed on the original 1675 um allocation and fits with 10 um clearance (issue #67, closed) | Taped-out GDS equals a streamout of `final/def` plus the twelve power bridges only; nothing outside the boundary |
+| 2 | Low at typical, sets the slow-corner limit | The sign-off SDC gives a 3-clock budget to paths that are 1-clock in the RTL (the `int3` exclusion matches no net). With a 1-clock budget every one of them still meets at typical: worst +0.38 ns (`training_acc` arm, rare), decimator comb +4.37 ns. At SS 125 C the decimator comb is -23.98 ns and at SS -40 C -7.45 ns | `tools/signoff_checks/sta_mcp_single_cycle.tcl`; `formal/review/mcp_*` prove the data operands are genuinely 3-clock |
+| 3 | High (lifetime) | VSS Metal4 ring carries 8.5 mA in a 5 um segment (2.54x the DC limit) and its Via4 stack 2.42x; VDD Via4 1.26x. IR drop with current entering at the real pad landings is 49 mV (VDD) + 45 mV (VSS); 89 mW, 27 mA at typical | PDN solve on the routed grid with activity from the taped-out netlist (not in this branch) |
+| 4 | Known, accepted by the team | 32 MHz is not met at SS 3.0 V: flow WNS -29.37 ns at 125 C. The re-modulator loop is -6.37 ns at SS 125 C and meets at SS -40 C (+5.15 ns). Typical +1.75 ns, hold met at all corners. The team plans a raised rail for slow parts | `tools/signoff_checks/sta_remod_loop.tcl` |
 | 5 | High (board) | `SPI_MISO_OE` is tied high, but System Architecture puts Trouper and the SX1302 on the same SPI0 bus (CS1 and CS0) | `src/top/trouper_top.v:379`, `planning/System Architecture.md` host SPI rows |
 | 6 | Medium | `RESETB` reaches 5,008 core flops asynchronously with no synchroniser; release timing relative to `IQ_CLK` becomes a board requirement | `tools/signoff_checks/cdc_structural.tcl` |
 | 7 | Medium | A `W_COMMIT` outside its packet (late host, or firmware reacting to the `TRAINING_DONE` of a noise window) write-locks the weight shadow: the next packet is combined with stale weights and `W_MISSED` stays 0 | `gap_issues`: `issue_idle_commit_must_not_lock_out_next_packet` |
@@ -51,15 +55,17 @@ Severity is the risk to working silicon from the current `final/` layout.
 - Chip-level tests used `SC_HITS_REQ=0`, full combining only at SF7/250 kHz, and never computed weights from Z read over SPI.
 - No functional test runs on the netlist in the repo flow.
 
-## Results on this branch (macOS, Icarus 14, Verilator 5.054, cocotb 2.0.1, Yosys 0.62)
+## Results on job 9813 (macOS, Icarus 14, Verilator 5.054, cocotb 2.0.1, Yosys 0.62, OpenROAD, Magic, Netgen)
 
 | Run | Result |
 |---|---|
+| Repo core regression on the taped-out RTL | 64 suites pass, clean |
 | `gap_*` suites (7) | 28 of 28 pass |
 | `gap_issues`, `gap_issues_sc` | 8 fail as expected, 1 control passes |
+| `e2e_flow` / `e2e_extra` / `e2e_limits` / `e2e_headroom` | 113 / 49 / 36 / 1 tests, all as marked: 185 pass, 14 known-limit tests fail as expected |
 | `formal/review/run.sh` | 10 pass, 2 fail as expected, negative control fails as it must |
 | `formal/packet_ctrl_fsm` with the added properties | pass |
-| `e2e_flow` | 113 tests: 107 pass, 6 known-limit tests fail as expected |
-| `e2e_extra` | 49 tests: 47 pass, 2 fail as expected |
-| `e2e_limits` | 36 tests: 31 pass, 5 fail as expected |
-| `e2e_headroom` | 1 of 1 pass |
+| Taped-out netlist in lockstep with the RTL, 32 suites x 2 start-up states | 73.0 million clocks. 58 runs with 0 mismatches. `bypass_e2e`, `psram_en_glitch` and `w_missed` differ because the test writes a register inside the RTL copy only |
+| Logic equivalence, taped-out netlist vs RTL on `main` | equivalent, 5,667 flops paired (5 renamed: `u_sio_antN.a`, `active_mode`); gate, swapped-pin and RTL faults all caught |
+| Sign-off steps re-run from `final/def` | Magic DRC 0, LVS 0 errors, XOR 0, antenna 0; typical setup +1.75 ns, hold +0.11 ns worst |
+| Taped-out GDS vs streamout of `final/def` | identical except the twelve power bridges |
