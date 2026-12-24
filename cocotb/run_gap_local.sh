@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run the 2026-12 gap-review suites without Docker or SGE.
 #   cocotb/run_gap_local.sh [suite ...]        (default: every gap suite)
-# Needs verilator, cocotb and numpy on PATH. Output goes to $RUN_DIR
+# Needs verilator, cocotb and numpy on PATH (gap_psram_trim needs iverilog). Output goes to $RUN_DIR
 # (default: <repo>/../gap_runs), one folder per suite; nothing is written
 # inside the repo. Extra make arguments: MAKE_ARGS="PLUSARGS=+TRACE=1".
 # Exit code is non-zero if any test fails that is not listed as an expected

@@ -4,7 +4,9 @@
 # Added by the 2026-12 verification gap review (reports/verification-gap-review-2026-12.md).
 # Usage (inside the chipathon26 container): make ; locally: cocotb/run_gap_local.sh gap_psram_pins
 
-SIM           ?= verilator
+# Icarus: Verilator 5.046 does not reproduce the model's +DIN delay (delayed
+# nonblocking assignment longer than an SCK period), so this check fails there.
+SIM           ?= icarus
 TOPLEVEL_LANG  = verilog
 TOPLEVEL            = tb_trouper_cocotb
 COCOTB_TEST_MODULES = test_gap_psram_pins
@@ -34,7 +36,7 @@ VERILOG_SOURCES = \
     $(HDL)/psram_model_pins.v            \
     $(HDL)/tb_trouper_cocotb.v
 
-EXTRA_ARGS += --timing -Wno-fatal --public-flat-rw 
+COMPILE_ARGS += -g2012
 
 PYTHONPATH    := $(TESTS):$(DESIGN_ROOT)
 
