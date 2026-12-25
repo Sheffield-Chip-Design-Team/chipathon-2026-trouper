@@ -66,7 +66,7 @@ Two groups, split by what a suite *needs*, not by how much it is trusted:
 | `capture` | `trouper_capture`, `weight_gen_spi_flow`, `capture_two_packet` | need a measured `.npy` from `$SHARED_DIR/lora-mimo-captures/captures` (read-only in every SGE job); `capture_two_packet` is ~50 min |
 
 Further groups are `xfail` (directed benches for Open Risks #64, #67, #84), `padring`,
-`gap` and `gls` (`netlist_gls`: the routed netlist in `final/nl`, so `git lfs pull` first). The summary banner says so when the `xfail` benches did not run.
+`gap` and `gls` (`netlist_gls`: the routed netlist in `final/nl`, so `git lfs pull` first). The summary banner says so when the `xfail` benches did not run. `all` includes them: `check_xfail.py` reports XFAIL when the failing tests and messages match the open risk, and FAIL otherwise.
 
 Environment: `SUITE_GROUPS=core|capture|xfail|padring|gap|gls|all` (default `core` — **not** `GROUPS`, which
 bash owns), `SUITES="a b c"` to override the selection entirely, `JOBS=n` to run n

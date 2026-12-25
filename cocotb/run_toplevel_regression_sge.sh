@@ -58,12 +58,14 @@ SUITES_CAPTURE="capture_two_packet weight_gen_spi_flow mrc_absent_branch trouper
 
 # Directed benches for open RTL risks (planning/Open Risks.md). Each asserts the
 # INTENDED contract; while the risk is open the asserting testcase FAILS (that
-# failure IS the confirmation), so these live outside `core`/`all` -- run with
-# SUITE_GROUPS=xfail. When a fix lands and its bench goes green, move that suite
-# into SUITES_CORE (done for #61/#62/#63/#65/#66 on branch rtl/open-risk-fixes).
+# failure IS the confirmation). check_xfail.py compares the failing tests and
+# their messages with what the risk predicts: a match is reported XFAIL and does
+# not fail the run; anything else (broken bench, crash, fix landed) does. These
+# are in `all` but not `core`. When a fix lands, move that suite into
+# SUITES_CORE and drop its check_xfail.py entry (done for #61/#62/#63/#65/#66 on branch rtl/open-risk-fixes).
 # Still open: #64 (pkt_timeout_states), #67 (dbg_qpi_busy), and #84
 # (packet_end_capture). The latter includes passing controls as well as the
-# failing write-abort phases; it must remain red until capture is preserved.
+# failing write-abort phases, which keep failing until capture is preserved.
 SUITES_XFAIL="pkt_timeout_states dbg_qpi_busy packet_end_capture"
 # suite:Open-Risk number (planning/Open Risks.md) -- printed by the summary so a
 # clean banner says which directed benches it does not cover.
@@ -118,7 +120,7 @@ else
         padring) SELECTED="$SELECTED $SUITES_PADRING" ;;
         gap)     SELECTED="$SELECTED $SUITES_GAP" ;;
         gls)     SELECTED="$SELECTED $SUITES_GLS" ;;
-        all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING $SUITES_GAP $SUITES_GLS" ;;
+        all)     SELECTED="$SELECTED $SUITES_CORE $SUITES_CAPTURE $SUITES_PADRING $SUITES_GAP $SUITES_GLS $SUITES_XFAIL" ;;
         *) echo "unknown group '$g' (want: core, capture, xfail, padring, gap, gls, all)"; exit 2 ;;
         esac
     done
@@ -149,6 +151,8 @@ run_one() {
     # exit codes are not recoverable, and grepping the log for "FAIL" is not
     # reliable (cocotb prints banner lines full of asterisks).
     rm -f "$out/status"
+    # A results file left in a reused RUN_DIR would stop make re-running.
+    rm -f "$out/results.xml"
 
     # A capture suite with no shared mount is reported SKIPPED, never PASSED:
     # a missing .npy must not read as evidence.
@@ -175,6 +179,19 @@ run_one() {
     # the log. io_cell_controls is a plain iverilog bench with no cocotb tally.
     local tally
     tally=$(grep -oE "TESTS=[0-9]+ PASS=[0-9]+ FAIL=[0-9]+ SKIP=[0-9]+" "$out/run.log" | tail -1)
+    case " $SUITES_XFAIL " in *" $suite "*)
+        local why
+        if why=$(python3 "$DESIGN_ROOT/cocotb/check_xfail.py" "$suite" "$out/results.xml" 2>&1); then
+            echo "XFAIL" > "$out/status"
+            echo "*** XFAIL: cocotb/$suite (fails as its open risk predicts)  ${tally:-}  [${dt}s]"
+            return 0
+        fi
+        echo "FAIL" > "$out/status"
+        echo "*** FAILED: cocotb/$suite (not the expected failure)  ${tally:-}  [${dt}s]"
+        echo "$why"
+        return 1 ;;
+    esac
+
     if [ "$rc" -eq 0 ]; then
         echo "PASS" > "$out/status"
         echo "*** PASSED: cocotb/$suite  ${tally:-(no cocotb tally)}  [${dt}s]"
@@ -209,11 +226,12 @@ else
 fi
 
 # --- Summary ----------------------------------------------------------------
-PASSED=""; FAILED=""; SKIPPED=""
+PASSED=""; FAILED=""; SKIPPED=""; XFAILED=""
 for suite in $SELECTED; do
     case "$(cat "$RUN_OUT/cocotb_$suite/status" 2>/dev/null)" in
         PASS) PASSED="$PASSED $suite" ;;
         SKIP) SKIPPED="$SKIPPED $suite" ;;
+        XFAIL) XFAILED="$XFAILED $suite" ;;
         *)    FAILED="$FAILED $suite" ;;   # FAIL, or no status = never ran
     esac
 done
@@ -222,6 +240,7 @@ echo
 echo "================ SUMMARY ================"
 echo "PASSED:$PASSED"
 [ -n "$SKIPPED" ] && echo "SKIPPED:$SKIPPED"
+[ -n "$XFAILED" ] && echo "XFAIL (open risk still reproduces):$XFAILED"
 echo "FAILED:$FAILED"
 [ -n "$UNASSIGNED" ] && echo "UNASSIGNED (in cocotb/ but in no group -- add them):$UNASSIGNED"
 echo "logs under $RUN_OUT/cocotb_<suite>/run.log"

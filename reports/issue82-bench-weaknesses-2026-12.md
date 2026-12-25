@@ -37,7 +37,7 @@ The missing `set_load` affects output delays, not this input check.
 
 ## Left
 
-- `packet_end_capture` (the #84 bench) fails all 64 cases at its own precondition, `packet_end did not exercise replay`, so it does not currently test #84. Same on `origin/main`; not changed here.
+- `packet_end_capture` (the #84 bench) fails all 64 cases at its own precondition, `packet_end did not exercise replay`, so it does not currently test #84. Same on `origin/main`; not changed here. Fixed 2026-12-25: the harness left `blind_en` unconnected (see Open Risks #84).
 - `psram_model_e2e.v` still counts the old CE#-hold condition in `mon_hold_viol`, which nothing asserts on.
 - `psram_model_pins.v` violations are still only printed, except in `netlist_gls`. `gap_psram_pins` raises them by rebooting the chip with the model already in QPI mode.
 - The netlist test covers one SF/BW and one packet.
