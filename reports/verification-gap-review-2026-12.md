@@ -70,6 +70,7 @@ Severity is the risk to working silicon from the current `final/` layout.
 | Sign-off steps re-run from `final/def` | Magic DRC 0, LVS 0 errors, XOR 0, antenna 0; typical setup +1.75 ns, hold +0.11 ns worst |
 | Taped-out GDS vs streamout of `final/def` | identical except the twelve power bridges |
 | Host SPI bench on the taped-out netlist with routed delays | 16 of 16 at typical, fast -40 C and slow 125 C |
+| Whole packet replayed pin-for-pin into the taped-out netlist with routed delays (986,157 clocks, flops start random, every output compared with the RTL on every clock) | typical and fast -40 C: 0 mismatches, 0 of 5,568 SPI read bits wrong, 0 timing-check messages. Slow 125 C: 789,169 mismatches, 1,032 SPI read bits wrong, 153,838 timing-check messages (the 32 MHz slow-corner failure, #70). One SF/BW setting, one packet |
 | Full KLayout rule deck on the taped-out GDS, 769 rule categories | five metal-density minimums on the stand-alone block, nothing else |
 | Organisers' pad-ring and audit tool on the taped-out data | no errors, all 159 pins match by name |
 | Code coverage of the core regression | line 97.1 %, branch 96.8 %, expression 97.8 %, toggle 94.1 % |
