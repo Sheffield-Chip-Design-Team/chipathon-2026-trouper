@@ -38,7 +38,7 @@ module tb_packet_end_capture;
     .iq_sample_cnt(iq_cnt), .training_done(training_done),
     .replay_delay_samples(16'd4), .replay_backdate_syms(2'd0),
     .W_commit(W_commit), .packet_end(packet_end), .packet_active(packet_active),
-    .clr_err(1'b0),
+    .blind_en(1'b0), .clr_err(1'b0),
     .sck(sck), .sck_en_o(sck_en), .ce_n(ce_n), .sio_out(sio_out), .sio_in(pad_sio_in_q), .sio_oe(sio_oe),
     .cur_i0(cur_i0), .cur_q0(cur_q0), .del_i0(del_i0), .del_q0(del_q0), .del_valid(del_valid),
     .rpl_i0(rpl_i0), .rpl_i1(rpl_i1), .rpl_i2(rpl_i2), .rpl_i3(rpl_i3),
@@ -50,11 +50,10 @@ module tb_packet_end_capture;
     .dbg_busy(dbg_busy), .dbg_data(dbg_data),
     .dbg_wdata(8'd0), .dbg_wdata_push(1'b0), .dbg_wr_trig(1'b0), .rd_wait_trim(4'd0));
 
-  // The behavioral model keeps launching nibbles while CE# is low, even
-  // after the requested read length. Its hold checker therefore flags normal
-  // read termination. Disable that unrelated timing approximation here;
-  // retain the real falling-edge pad stage and byte-for-byte data checks.
-  psram_model #(.ADDR_BITS(16), .CE_HOLD_CYCLES(0)) u_psram_model (
+  // This bench sweeps packet_end across the whole slot, so CE# deliberately
+  // aborts replay reads part-way. The model cannot tell an abort (data
+  // discarded) from a short read termination, so its hold check is off here.
+  psram_model #(.CE_HOLD_CYCLES(0)) u_psram_model (
     .clk_32m(clk), .rst_n(rst_n), .ce_n(pad_ce_n), .sio_out(pad_sio_out), .sio_oe(pad_sio_oe),
     .sio_in(pad_sio_in), .sck(pad_sck), .sck_en(pad_sck_en));
 
