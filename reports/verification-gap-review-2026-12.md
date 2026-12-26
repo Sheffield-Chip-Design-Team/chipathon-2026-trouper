@@ -69,6 +69,31 @@ Severity is the risk to working silicon from the current `final/` layout.
 | Logic equivalence, taped-out netlist vs RTL on `main` | equivalent, 5,667 flops paired (5 renamed: `u_sio_antN.a`, `active_mode`); gate, swapped-pin and RTL faults all caught |
 | Sign-off steps re-run from `final/def` | Magic DRC 0, LVS 0 errors, XOR 0, antenna 0; typical setup +1.75 ns, hold +0.11 ns worst |
 | Taped-out GDS vs streamout of `final/def` | identical except the twelve power bridges |
+| Host SPI bench on the taped-out netlist with routed delays | 16 of 16 at typical, fast -40 C and slow 125 C |
+| Whole packet replayed pin-for-pin into the taped-out netlist with routed delays (986,157 clocks, flops start random, every output compared with the RTL on every clock) | typical and fast -40 C: 0 mismatches, 0 of 5,568 SPI read bits wrong, 0 timing-check messages. Slow 125 C: 789,169 mismatches, 1,032 SPI read bits wrong, 153,838 timing-check messages (the 32 MHz slow-corner failure, #70). One SF/BW setting, one packet |
+| Full KLayout rule deck on the taped-out GDS, 769 rule categories | five metal-density minimums on the stand-alone block, nothing else |
+| Organisers' pad-ring and audit tool on the taped-out data | no errors, all 159 pins match by name |
+| Code coverage of the core regression | line 97.1 %, branch 96.8 %, expression 97.8 %, toggle 94.1 % |
+
+## Planted-bug campaign on the taped-out RTL
+
+152 single-line bugs, each on the same statement as in the earlier campaign on job 10571 (a 153rd targeted the QPI-exit step, which the silicon does not have).
+
+| Tests | Caught |
+|---|---|
+| Existing repo regression | 113 of 152 (74 %) |
+| With the `gap_*` and `e2e_*` suites and `formal/review` proofs | 144 of 152 (95 %) |
+
+The eight left:
+
+- 304 (`reg_we` stretch), 306 (strobe chip-select gate), 518 (SCK gate when the host owns the bus): judged equivalent or unreachable in this design.
+- 514 (`OVERFLOW` never set): the flag cannot fire, by argument rather than proof.
+- 109 (noise drain wait), 110 (`sigma2_valid` at a simultaneous lock): change the point from which a lock spoils a noise window.
+- 127 (SPI write on the enable phase), 133 (peer lock without idle-line check): change timing only, in ways no requirement covers.
+
+Bug 516 (an extra PSRAM clock pulse per write) was only visible in a counter printed by the pin model; `t_write_burst_length` in `gap_psram_pins` now asserts on it.
+
+Eleven further bugs were planted against the repo's own proofs. The proofs catch five. A simulation suite catches five of the other six. The last, `bringup_src` starting its tone divider at 1 instead of 0, is caught by nothing; it shifts the debug tone by one clock.
 
 ## Corrections (25 December 2026)
 

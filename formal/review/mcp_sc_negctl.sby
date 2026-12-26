@@ -1,0 +1,11 @@
+# NEGATIVE CONTROL, must fail: TDM_WAIT changed 2->1 in the generated copy; shows mcp_sc can fail.
+[options]
+mode bmc
+depth 30
+[engines]
+smtbmc
+[script]
+read_verilog -formal -DR3FORMAL -DR3_PROVE sc_detector_mcp_neg.v
+prep -top sc_detector
+[files]
+build/sc_detector_mcp_neg.v
