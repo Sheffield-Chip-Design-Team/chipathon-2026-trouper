@@ -222,7 +222,9 @@ See [Weight Generation](blocks/Weight%20Generation.md) for archived hardware exp
 
 Time-domain combining performed at the decimated rate f_s.
 
-`y[n] = w^H · x[n]`
+`y[n] = Σ_k w_k · x_k[n]`
+
+The combiner does not conjugate: software writes `w_k` already conjugated.
 
 Before current-packet W is valid, the combiner falls back to the selected bypass antenna so the SX1302 continues seeing a valid single-antenna LoRa stream:
 
@@ -230,7 +232,7 @@ Before current-packet W is valid, the combiner falls back to the selected bypass
 if !W_valid:
     y[n] = x[bypass_sel][n]        // int8 direct, no ÷2
 else:
-    y[n] = (w^H · x[n]) >> 1      // MRC: int32 ÷2 → int8
+    y[n] = (Σ w_k · x_k[n]) >> 1      // MRC: int32 ÷2 → int8
 ```
 
 `W_ACTIVE`, `ACTIVE_MODE`, and `ACTIVE_ANTENNA_EN` switch only at `safe_switch` boundaries (IDLE between packets). If W is not ready before the payload window closes, the current packet stays in bypass and the committed weight applies on the next eligible replay/packet boundary.

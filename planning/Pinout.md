@@ -49,7 +49,7 @@ superseded for the A40 build, which defers to the integrator DEF at 1675×1110 (
 ## Signal pads (25)
 
 All signal pads use **GF180 5 V-capable IO cells**, run at **3.3 V**. There is one power
-pad (`VDD_CORE`) and one shared ground (`GND`/`VSS`, not a per-project pad) — see the
+pad (`VDD_CORE`) and one ground pad (`VSS`, slot W12) — see the
 supply section below for why `VDD_IO` isn't a separate listed pad. The `bi_24t` cell itself
 *can* electrically support an independent pad-driver rail (`DVDD`/`DVSS`) at a different
 voltage from its core-logic rail (`VDD`/`VSS`, SPICE-confirmed, Open Risks #27), but nothing
@@ -101,7 +101,7 @@ Dedicated interface for external register access and bring-up.
 |---|---|---|---|
 | `SPI_MOSI` | in | Host SPI MOSI | Host-to-Trouper register writes and commands |
 | `SPI_MISO` | out | Host SPI MISO | Trouper-to-host readback |
-| `SPI_SCK` | in | Host SPI SCK | SPI clock, Mode 0, up to 2 MHz |
+| `SPI_SCK` | in | Host SPI SCK | SPI clock, Mode 0, up to 2 MHz (2 to 12 MHz worked in simulation with routed delays, without a board) |
 | `HOST_CS` | in | Host SPI chip select | Active-low slave select |
 
 ### Interrupt output / shared debug pad (1 pad, output)
@@ -310,7 +310,7 @@ fixed** — see the constraint note below the table.
 
 | Pad group | Added control pins (per pad) | Tie value |
 |---|---|---|
-| 13 input pads (`IQ_DATA_{I,Q}_0..3`, `IQ_CLK`, `RESETB`, `HOST_CS`, `SPI_SCK`, `SPI_MOSI`) | `_PU`, `_PD` | `0`, `0` — on-chip pulls off; board supplies SPI-CS / reset pull-ups |
+| 13 input pads (`IQ_DATA_{I,Q}_0..3`, `IQ_CLK`, `RESETB`, `HOST_CS`, `SPI_SCK`, `SPI_MOSI`) | `_PU`, `_PD` | `0`, `0` — on-chip pulls off; the board must keep `HOST_CS` high (pull-up) and `RESETB` low (pull-down or a reset supervisor) until the host drives them; a pull-up on `RESETB` would release reset during power-up |
 | `PSRAM_SIO_0..3` (true bidir; `_OUT/_IN/_OE` already existed) | `_IE`, `_CS`, `_SL`, `_PU`, `_PD`, `_PDRV0`, `_PDRV1` | `_IE=~_OE`, `_CS=0`, `_SL=0`, `_PU=0`, `_PD=0`, `_PDRV0=1`, `_PDRV1=1` — input enabled only while the lane is released, CMOS, fast, no pull, max drive. This prevents the uncharacterized `IE=OE=1` state of `gf180mcu_fd_io__bi_t`. |
 | `PSRAM_CE_N` (output on `bi_t`) | `_IN`(unused), `_OE`,`_IE`,`_CS`,`_SL`,`_PU`,`_PD`,`_PDRV0`,`_PDRV1` | `_OE=1`, `_SL=0` fast, drive `1,1` max, rest `0` |
 | `PSRAM_SCK` (output on `bi_24t`, drive fixed) | `_IN`(unused), `_OE`,`_IE`,`_CS`,`_SL`,`_PU`,`_PD` | `_OE=1`, `_SL=0` fast, rest `0` |
@@ -342,8 +342,9 @@ intended post-silicon lever and should be on the PCB.
 **PSRAM power-up state is a board obligation (Open Risks #55 item 5, #69).**
 The APS6404L wants SCK low, CE# high (tracking VDD), SIO[3:0] low and no
 commands for its first 150 µs, then a software reset. The ASIC cannot hold
-that state: all PSRAM pads reset Hi-Z with internal pulls disabled
-(`_PU`=`_PD`=`0` in the table above). The PCB must therefore carry:
+that state before its own supply is up. Once powered with `RESETB` low it drives
+`PSRAM_SCK` low and `PSRAM_CE_N` high (their `_OE` is tied 1); `PSRAM_SIO[3:0]`
+stay Hi-Z, and all internal pulls are off (`_PU`=`_PD`=`0` in the table above). The PCB must therefore carry:
 - weak pull-downs on `PSRAM_SCK` and `PSRAM_SIO[3:0]`;
 - a pull-up on `PSRAM_CE_N` to the PSRAM supply;
 - a low-ESR 1 µF cap next to PSRAM VDD;
@@ -457,12 +458,12 @@ where minimising delay and jitter matters more than hysteresis.
 
 ---
 
-## Supply pad (1 pad; GND/VSS shared chip-wide, not a Trouper pad)
+## Supply pads (2 pads: VDD_CORE and VSS)
 
 | Pad name | Voltage | Count | Description |
 |---|---|---|---|
 | `VDD_CORE` | 3.3 V (baseline) | 1 | Core + pad-driver supply. Feeds both the digital core and the padring — there is no separate `VDD_IO` pin; see below. |
-| `GND`/`VSS` | 0 V | — (not counted) | Shared ground across the whole die. The reference IO cell library gives no way to isolate/segment `VSS` even if desired — it is the one rail every pad, every voltage domain, and (per Open Risks #29) every macro on the MPW shares unconditionally. |
+| `VSS` | 0 V | 1 | Ground, slot W12. It takes one of the 27 slots, but electrically it is the ground of the whole die: the reference IO cell library gives no way to isolate/segment `VSS` even if desired — it is the one rail every pad, every voltage domain, and (per Open Risks #29) every macro on the MPW shares unconditionally. |
 
 > **Voltage plan (corrected 2026-08-19):** `VDD_CORE` (this pad) also feeds the padring —
 > `VDD_NETS`/`GND_NETS` declare one voltage domain and the reference padring template ties

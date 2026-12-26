@@ -197,7 +197,8 @@ static inline void asic_cfg_clear_rejected(void)
  * The reset value 80 truncates SF7 payloads above ~26 B.  These values cover
  * the LoRaWAN EU868 max PHY payload (+~3 sym margin; preamble 8, CR 4/5,
  * explicit header, CRC) except where the 8-bit field caps at 255: SF7 <= 148 B
- * (BW250) / 152 B (BW125), SF8 <= 174 B.  Larger T also lengthens the
+ * (BW250) / 152 B (BW125), SF8 <= 174 B, SF9/10/12 at BW250 <= 197/219/220 B.
+ * Larger T also lengthens the
  * post-packet window in which no new packet can lock, so use a smaller value
  * if the deployment's payloads are known to be short.
  * Bench-checked 2026-12-08 (fpga-emul/tools/synth_sweep.py, SF7/BW250):
@@ -207,7 +208,7 @@ static inline uint8_t asic_pkt_timeout_syms(uint8_t sf, uint8_t bw_sel_125)
 {
     /*                       SF7  SF8  SF9  SF10 SF11 SF12 */
     static const uint8_t t125[6] = {255, 255, 180, 100, 110, 100};
-    static const uint8_t t250[6] = {255, 255, 255, 255, 250, 235};
+    static const uint8_t t250[6] = {255, 255, 255, 255, 250, 255};
     if (sf < 7u || sf > 12u)
         return 255u;
     return bw_sel_125 ? t125[sf - 7u] : t250[sf - 7u];

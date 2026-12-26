@@ -37,7 +37,7 @@ This sequence already gives a useful failure partition: a failing early stage do
 > kept because the MRC and P&R findings it records are what drove that decision.**
 >
 > Implemented on `feat/bringup-src` at the **combiner input**, as
-> `src/debug/bringup_src.v` plus `BRINGUP_CTRL` (`0x06`) / `BRINGUP_AMPL` (`0x07`).
+> `src/debug/bringup_src.v` plus `BRINGUP_CTRL` / `BRINGUP_AMPL` (then `0x06` / `0x07`, on A40 `0x10` / `0x11`).
 > The combiner insertion point was chosen because `mrc_combiner` is a bit-exact
 > passthrough in bypass, so one generator proves **both** blocks with no loss of
 > `sd_remod` isolation: the programmed sample arrives unmodified, and a bad 1-bit
@@ -162,7 +162,7 @@ the cell count, is the reason to prefer it.
   backoff would make the pad signature depend on `COMB_CFG` rather than on the
   programmed value. Skipping the backoff is safe because the generator clamps to
   ±64 (−6 dBFS), already inside `sd_remod`'s −3 dBFS stability bound.
-- `BRINGUP_CTRL` (`0x06`) / `BRINGUP_AMPL` (`0x07`) are unchanged, so the
+- `BRINGUP_CTRL` / `BRINGUP_AMPL` (then `0x06` / `0x07`, on A40 `0x10` / `0x11`) are unchanged, so the
   register map, firmware header and reset/RW sweeps need no revision.
 - Side effect worth knowing at the bench: the two-pin debug probe's COMB group
   taps `remod_in_i/q`, which is now downstream of the mux, so an armed source is

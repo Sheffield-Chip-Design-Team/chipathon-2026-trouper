@@ -2,7 +2,7 @@
 
 Internal registers are accessible through a single control path:
 
-1.  **Trouper Host SPI Slave:** the sole register master — external host access (RPi SPI0 CS1).
+1.  **Trouper Host SPI Slave:** the sole register master — external host access (RPi SPI1 CE0; it cannot share a bus, A40 erratum #71).
 
 The second path, the **Grouper Register Bus (`GRP_*`)**, was removed on
 2026-09-01 along with the AHB-Lite endpoint and `IRQ_GROUPER`: Grouper is not
@@ -118,12 +118,12 @@ frozen `Z`/`Zdiag` bulk read is a single transaction (rule 5), unaffected.
 | `0x07` | — | — | `0x00` | — | Reserved (former `GPIO_IN`; GPIO removed) |
 | **RX / Modem Configuration** (`0x08`–`0x0F`) | | | | | |
 | `0x08` | `MIMO_CTRL` | R/W | `0xF0` | Control | [0] `MODE` (0=MRC, 1=passthrough); [7:4] `ANTENNA_EN` |
-| `0x09` | `SF_CFG` | R/W | `0x07` | Packet timing | [3:0] spreading factor, direct-coded (7–12, firmware-enforced — not clamped in HW); write ignored while `PACKET_ACTIVE` |
+| `0x09` | `SF_CFG` | R/W | `0x07` | Packet timing | [3:0] spreading factor, direct-coded (7–12, firmware-enforced — not clamped in HW); write ignored unless `RX_HOLD`=1 and `PACKET_ACTIVE`=0 |
 | `0x0A` | `BW_CFG` | R/W | `0x00` | ΣΔ Decimator | [0] `bw_sel` LoRa bandwidth (0 = 250 kHz, 1 = 125 kHz); [7:1] reserved; write gated by `RX_HOLD` + `!PACKET_ACTIVE` |
-| `0x0B` | `PKT_TIMEOUT_SYMS` | R/W | `0x50` | Packet Control FSM | Payload-phase timeout in LoRa symbols (not a global packet watchdog — see 0x0B detail) |
+| `0x0B` | `PKT_TIMEOUT_SYMS` | R/W | `0x50` | Packet Control FSM | Packet length limit in LoRa symbols, counted from `timing_ref` through all phases (see 0x0B detail); write ignored unless `RX_HOLD`=1 and `PACKET_ACTIVE`=0 |
 | `0x0C` | `SC_THR_HI` | R/W | `0x01` | Schmidl-Cox | Detection threshold [15:8]. RTL consumes bits [11:0] only — values ≥ `0x1000` are unsupported. |
 | `0x0D` | `SC_THR_LO` | R/W | `0x00` | Schmidl-Cox | Detection threshold [7:0] |
-| `0x0E` | `SC_HITS_REQ` | R/W | `0x02` | Schmidl-Cox | Locks after encoded value + 1 hits. Values 1–3 are normal operation (2–4 hits); 0 is diagnostic-only one-hit mode. |
+| `0x0E` | `SC_HITS_REQ` | R/W | `0x02` | Schmidl-Cox | Locks after encoded value + 1 hits. Values 1–3 are normal operation (2–4 hits); 0 is diagnostic-only one-hit mode. Write ignored unless `RX_HOLD`=1 and `PACKET_ACTIVE`=0 |
 | `0x0F` | `COMB_CFG` | R/W | `0x10` | MRC Combiner / Re-mod | [2:0] `COMB_POST_GAIN_SHIFT`; [5:4] `REMOD_BACKOFF_SHIFT` (reset 1); [3], [7:6] reserved |
 | **Bring-up source** (`0x10`–`0x11`) | | | | | |
 | `0x10` | `BRINGUP_CTRL` | R/W | `0x00` | Bring-up source | [0] `EN`: arm the deterministic test source at the **re-modulator input**; [2:1] `MODE` (0 = zero, 1 = signed DC, 2 = fs/4 complex tone, 3 = PRBS); [7:3] 0. **Resets to 0** — the normal datapath is selected out of reset. Gated: write ignored unless `RX_HOLD=1` and `PACKET_ACTIVE=0`, rejection latched in `RX_HOLD.CFG_WR_REJECTED`. The qualified enable also drops continuously if `RX_HOLD` is released. See `planning/foundational-block-bringup-plan.md` (Open Risks #59) |
@@ -131,7 +131,7 @@ frozen `Z`/`Zdiag` bulk read is a single transaction (rule 5), unaffected.
 | **Reserved** (`0x12`–`0x17`) | | | | | |
 | `0x12`–`0x17` | — | — | `0x00` | — | Reserved (former `RX_GAIN_SHADOW`/`RX_GAIN_ACTIVE`/`RX_GAIN_CTRL` block; Trouper has no SX1257 SPI/control outputs, so these registers only mirrored software-written values internally — removed, see "Removed registers" below. `0x10`/`0x11` in this former block are now `BRINGUP_CTRL`/`BRINGUP_AMPL`; `0x18`, the last slot, is `ARRAY_SYNC_CTRL`) |
 | `0x18` | `ARRAY_SYNC_CTRL` | R/W | `0x00` | Array acquisition sync | [0] `ARRAY_SYNC_EN`: arm the shared `ARRAY_ACQ_N` link. **Resets to 0** — the pin is inert in both directions until firmware opts in, so an unused/unpopulated pad cannot start the receiver. [7:1] reserved. Gated: write ignored unless `RX_HOLD=1` and `PACKET_ACTIVE=0`. See `planning/array-acquisition-sync.md` |
-| `0x19` | `SC_FORCE_LOCK` | W | `0x00` | Schmidl-Cox | [0] W1P: manually assert `sc_lock`, bypassing the correlator's hit-count logic. Write ignored while `PACKET_ACTIVE` (same gate as `SF_CFG`/`BW_CFG`/`SC_ANT_SEL`) |
+| `0x19` | `SC_FORCE_LOCK` | W | `0x00` | Schmidl-Cox | [0] W1P: manually assert `sc_lock`, bypassing the correlator's hit-count logic. Write ignored while `PACKET_ACTIVE`. Needs `RX_HOLD`=0: with `RX_HOLD`=1 it does nothing and sets no flag |
 | `0x1A` | `RX_HOLD` | R/W | `0x01` | Schmidl-Cox / config interlock | [0] `RX_HOLD` (level): 1 = SC detector held disabled (ORed into `sc_clr`) and the gated config registers are writable; 0 = detector may lock and those writes are refused. **Set out of reset — firmware must configure, then clear it to receive.** [1] `CFG_WR_REJECTED` RO sticky, W1C: a gated config write was dropped (includes `0x77`/`0x78`/`0x7A`/`0x7B` written while `PACKET_ACTIVE`, from 2026-12-10) |
 | `0x1B` | `SC_ANT_SEL` | R/W | `0x00` | Schmidl-Cox | [1:0] `sc_ant_sel` SC correlator source antenna (0-3); [2] `SC_FILT` SC channel prefilter (integrate-and-dump over 2^sample_shift samples; EXPLORATORY, `planning/sc-prefilter-study-2026-12-09.md`); [7:3] reserved; write gated by `RX_HOLD` + `!PACKET_ACTIVE` |
 | **Packet / Weight-Path / Training Control** (`0x1C`–`0x23`) | | | | | |
@@ -191,7 +191,7 @@ frozen `Z`/`Zdiag` bulk read is a single transaction (rule 5), unaffected.
 | `0x78` | `REPLAY_DELAY_HI` | R/W | `0x05` | PSRAM Buffer | `REPLAY_DELAY_SAMPLES[15:8]`; write-gated `!packet_active`. In blind mode (`0x27[4]`) `0x77`–`0x78`[13:0] is the fixed replay delay in units of 64 samples |
 | `0x79` | `PSRAM_DBG_WDATA` | W | `0x00` | PSRAM Buffer | Debug **write** byte port (bring-up only). Each SPI write pushes one byte into an 8-byte shadow; 8 writes fill one line, same byte order as `0x76` drains (i0,q0,i1,q1,i2,q2,i3,q3). Does **not** auto-increment the SPI burst address (command byte `0x79` + 8 data bytes = 8 pushes). Reads `0x00`. Commit via `PSRAM_DBG_CTRL.WR_TRIG` (`0x75[2]`). Gated by the same `DBG_BUSY` conditions as reads; no write auto-increment — re-write `0x72`–`0x74` per line. |
 | `0x7A` | `PSRAM_RD_TRIM` | R/W | `0x00` | PSRAM Buffer | [3:0] extra wait cycles (0–15) inserted before the first QPI read capture, on all three read sub-FSMs (debug read, del-read, replay `cur_rd` read). Default 0 = datasheet-exact 6-cycle timing, unchanged. Bring-up trim for real board/cable round-trip delay beyond the APS6404L's own `tACLK` (2–5.5 ns) — added 2026-09-13 after FPGA bring-up measured the datasheet's cycle count alone doesn't cover cable propagation delay; see `psram_buf_ctrl.v` `rd_wait_trim` port comment. Unsigned/extra-only by design — the chip's 6-cycle minimum is a hard floor, so no "sample earlier" direction is meaningful. Write ignored while `PACKET_ACTIVE` (rejection sets `RX_HOLD.CFG_WR_REJECTED`, Open Risks #77); use 0–4 for replay: 5 and above overrun the 64-clock sample slot, so keep them for capture-only/debug-read bring-up. [7:4] reserved |
-| `0x7B` | `REPLAY_BACKDATE_SYMS` | R/W | `0x01` | PSRAM Buffer | [1:0] whole LoRa symbols (0–3) to start the same-packet replay *before* `timing_ref`: replay base = `timing_ref − n·M`. `sc_detector` evaluates on a free-running symbol grid, so `timing_ref` is never early: it is ≈0.6 symbol late on average at high SNR (≤ ~1.9) and several symbols late at low SNR. Without backdating, the SX1302 gets a shortened preamble (Open Risks #81). Default 1 covers the high-SNR offset. Does **not** move the training window (still anchored on `timing_ref`). Write-gated `!packet_active`; snapshotted at the `sc_lock` edge. [7:2] reserved |
+| `0x7B` | `REPLAY_BACKDATE_SYMS` | R/W | `0x01` | PSRAM Buffer | [1:0] whole LoRa symbols (0–3) to start the same-packet replay *before* `timing_ref`: replay base = `timing_ref − n·M`. `sc_detector` evaluates on a free-running symbol grid, so `timing_ref` is never early: it is ≈0.6 symbol late on average at high SNR (≤ ~1.9) and several symbols late at low SNR. Without backdating, the SX1302 gets a shortened preamble (Open Risks #81). Default 1 covers the high-SNR offset, but reaches across the sample lost at a packet end when the next packet locks at once: write 0 at each packet end and 1 again after `SC_HITS_REQ`+1.2 symbols (#77). Does **not** move the training window (still anchored on `timing_ref`). Write-gated `!packet_active`; snapshotted at the `sc_lock` edge. [7:2] reserved |
 | **Reserved** (`0x7C`–`0x7F`) | | | | | |
 | `0x7C`–`0x7E` | — | — | — | — | Reserved for future growth |
 | `0x7F` | — | — | — | — | **Permanently reserved** — the `0x7F` command byte is held back as a future SPI protocol-escape code |
@@ -232,7 +232,7 @@ Sticky interrupt source bits.
 | [1] | `TRAINING_DONE` | Training accumulator complete; software path may inspect `Z_kl` |
 | [2] | `W_MISSED_PACKET` | W was not committed before safe switch; current packet remains bypass |
 | [3] | `PACKET_DONE` | Packet Control FSM returned to `IDLE` |
-| [4] | `NOISE_READY` | Noise-window accumulation complete without SC contamination; firmware may read `Z_kl`/`ZDIAG_k` |
+| [4] | `NOISE_READY` | Noise-window accumulation complete. On A40 a packet can still have overwritten the result: clear `IRQ_STATUS` before the trigger, read `N_ACC` and Z, then discard them if `CORR_LOCK` ([0]) is set (erratum #75) |
 | [7:5] | — | Reserved |
 
 ### `0x03` — IRQ_CLEAR (write-only)
@@ -309,7 +309,7 @@ step 1.
 | `SF_CFG`, `BW_CFG`, `PKT_TIMEOUT_SYMS`, `SC_HITS_REQ`, `ARRAY_SYNC_CTRL`, `SC_ANT_SEL`, `TACC_WINDOW_SYMS`, `BRINGUP_CTRL`, `BRINGUP_AMPL` (`0x09`, `0x0A`, `0x0B`, `0x0E`, `0x18`, `0x1B`, `0x27`, `0x10`, `0x11`) | Rejected unless `RX_HOLD=1` and `PACKET_ACTIVE=0` | Structural timing stays coherent; inspect `CFG_WR_REJECTED` after an attempted update. |
 | `PSRAM_EN`, `REPLAY_DELAY_SAMPLES`, `REPLAY_BACKDATE_SYMS` (`0x70[0]`, `0x77–0x78`, `0x7B`) | Rejected while active | Change only between packets. |
 | W shadow / `W_COMMIT` (`0x30–0x3F`, `0x1E`) | Shadow writes rejected while `W_VALID=1`; commit is defined during a packet | A late commit gives a defined bypass prefix then MRC, never a replay-pointer reset. |
-| `SC_THR` / `COMB_CFG` (`0x0C–0x0D`, `0x0F`) | Live, not shadowed | No control-state corruption, but a threshold change can alter acquisition and gain/backoff changes cause output amplitude steps. Update while idle; never reduce re-modulator backoff without respecting the input-amplitude limit. |
+| `SC_THR` / `COMB_CFG` (`0x0C–0x0D`, `0x0F`) | Live, not shadowed | No control-state corruption, but a threshold change can alter acquisition and gain/backoff changes cause output amplitude steps. Change `SC_THR` only with `RX_HOLD`=1 and no packet active, the others while idle; never reduce re-modulator backoff without respecting the input-amplitude limit. |
 | `TACC_NOISE_TRIG` (`0x1F`) | Rejected while training or packet-active | Idle-only; `NOISE_TRIG_REJECTED` records an unsafe request. |
 | `QSPI_OWNER` / PSRAM debug (`0x70[3]`, `0x72–0x79`) | Ownership defers to a QPI burst boundary; debug requests are serviced only idle | Service/bring-up operations, not live receive reconfiguration. |
 
@@ -321,10 +321,10 @@ Spreading-factor selection for the non-FFT receive path. Direct-coded: the regis
 
 | Bits | Field | Description |
 | --- | --- | --- |
-| [3:0] | `SF` | Spreading factor, valid range 7–12. **Not range-clamped in hardware** — `reg_bank` stores the raw 4-bit write (the only gate is `PACKET_ACTIVE`). Keeping SF in 7–12 is a firmware responsibility: 0–6 shortens the SC delay depth `M = 2^(SF+sample_shift)` below its intended 256 minimum, and 13–15 pushes `SF+sample_shift` past 15, where `psram_buf_ctrl`'s 15-bit delay-depth term truncates to zero. Deliberate — no clamp is planned (decision 2026-07-26). |
+| [3:0] | `SF` | Spreading factor, valid range 7–12. **Not range-clamped in hardware** — `reg_bank` stores the raw 4-bit write (gated on `RX_HOLD`=1 and `PACKET_ACTIVE`=0 like the other settings). Keeping SF in 7–12 is a firmware responsibility: 0–6 shortens the SC delay depth `M = 2^(SF+sample_shift)` below its intended 256 minimum, and 13–15 pushes `SF+sample_shift` past 15, where `psram_buf_ctrl`'s 15-bit delay-depth term truncates to zero. Deliberate — no clamp is planned (decision 2026-07-26). |
 | [7:4] | — | Reserved, write 0 |
 
-This configures `M = 2^SF` for the PSRAM delay line, SC detector, training accumulator, and packet-control timing arithmetic. Like `BW_CFG`, writes are blocked in hardware while `PACKET_ACTIVE=1` — an SF change mid-packet would desynchronize the SC detector's and training accumulator's symbol-length arithmetic (neither has a re-arm mechanism for a live SF change), unlike the PSRAM delay line which explicitly re-arms its warm-up counter on any `sf`/`sample_shift` change.
+This configures `M = 2^SF` for the PSRAM delay line, SC detector, training accumulator, and packet-control timing arithmetic. Like `BW_CFG`, writes are accepted only with `RX_HOLD=1` and `PACKET_ACTIVE=0` — an SF change mid-packet would desynchronize the SC detector's and training accumulator's symbol-length arithmetic (neither has a re-arm mechanism for a live SF change), unlike the PSRAM delay line which explicitly re-arms its warm-up counter on any `sf`/`sample_shift` change.
 
 ---
 
@@ -339,20 +339,18 @@ The decimator is a fixed R=64 half-band chain (500 kS/s output); bandwidth is **
 a decimation-ratio change. `bw_sel` selects only `sample_shift`, which sets the
 symbol period `M = 1 << (SF + sample_shift)` used by every symbol-domain block (SC
 detector, training accumulator, packet-control FSM, PSRAM delay). Writes are ignored
-while `PACKET_ACTIVE = 1`; a BW (or SF) change re-arms decimator/delay warm-up.
+unless `RX_HOLD = 1` and `PACKET_ACTIVE = 0`; a BW (or SF) change re-arms decimator/delay warm-up.
 
 ### `0x0B` — PKT_TIMEOUT_SYMS (read/write)
 
-Maximum duration of the **payload phase** (`PAYLOAD_ACTIVE`), in LoRa symbols,
-before the Packet Control FSM forces a return to `IDLE` and asserts the
-`PACKET_DONE` IRQ.
+Length of the whole packet in LoRa symbols, counted from `timing_ref` (the estimated
+start of the preamble) through every phase. When it runs out the Packet Control FSM
+returns to `IDLE` and asserts the `PACKET_DONE` IRQ. Size it for preamble, header and
+payload together, plus the replay delay: see "Payload size and dead time" in the
+[errata](../docs/A40%20Silicon%20Errata.md).
 
-It does **not** bound the acquisition (`PREAMBLE_ACQ`) or weight-pending
-(`W_PENDING`) phases — those have independent deadlines derived from
-`TACC_WINDOW_SYMS` — so `PKT_TIMEOUT_SYMS` is not a global packet watchdog and
-cannot abort a false lock early. Worst-case `packet_active` time is the sum of
-the acquisition, weight-pending, and this payload window; it is finite for every
-legal value. (Open Risks #64.)
+A false lock lasts as long as a real packet: the value cannot be changed while
+`PACKET_ACTIVE` is 1. (Open Risks #64.)
 
 ### `0x0C`–`0x0D` — SC_THR (read/write)
 
@@ -523,7 +521,7 @@ Controls the training accumulator endpoint in whole LoRa symbols from `timing_re
 
 **[4] `BLIND_EN`** (reset 0, same `RX_HOLD` gate): continuous blind block combining (`planning/blind-combining-direction-2026-12-09.md`). `sc_lock`/`TACC_NOISE_TRIG` are ignored; the accumulator runs a free-running grid of (W+1)-symbol periods (W = [3:0]): W symbols accumulated, `TRAINING_DONE` + IRQ, then a 1-symbol gap in which the host SHALL read Z before the next period re-zeroes it. PSRAM replays continuously at `REPLAY_DELAY`×64 samples behind live (set to a whole number of periods so replay block edges land on the IRQ grid); the combiner is forced to MRC and the W shadow (`0x30`–`0x3F`) stays writable — the host writes W for each output block right after the block IRQ, no `W_COMMIT`. The packet FSM stays idle (`TRAINING_DONE` never reaches it) and the SC detector is held cleared (no lock, including `SC_FORCE_LOCK` and `ARRAY_ACQ` peer requests), so packet mode is unavailable while set. `REPLAY_DELAY` must be non-zero and written before `BLIND_EN` is set: the offset is latched on entry, so later writes take effect only at the next entry.
 
-**[5] `TACC_FILT`** (reset 0, same gate): per-branch accumulate-and-dump over D = 2^`sample_shift` samples (2 at BW250, 4 at BW125) ahead of the correlator; Z is accumulated once per dump on the rounded group mean and `N_ACC` counts dumps. Spatial covariance is unchanged; out-of-band noise is removed. Also usable in packet mode, but `Zdiag`/`N_ACC` then estimate σ²/D, not σ².
+**[5] `TACC_FILT`** (reset 0, same gate): per-branch accumulate-and-dump over D = 2^`sample_shift` samples (2 at BW250, 4 at BW125) ahead of the correlator; Z is accumulated once per dump on the rounded group mean and `N_ACC` counts dumps. A last, incomplete group is still divided by D and counted, so `Zdiag`/`N_ACC` can read up to one group low (0.12 % at SF7/BW125, less at higher SF). Spatial covariance is unchanged; out-of-band noise is removed. Also usable in packet mode, but `Zdiag`/`N_ACC` then estimate σ²/D, not σ².
 
 ### `0x26`, `0x28`–`0x2F` — SC Bring-Up Debug (read-only)
 
@@ -554,7 +552,7 @@ MRC weight vector `w` (4 complex coefficients, int16 Q1.15). Written by software
 
 A 17-byte SPI burst (command byte + 16 data bytes starting at `0x30`) loads the full bank in one transaction.
 
-**Precision note:** `mrc_combiner.v` takes `signed [7:0]` weight inputs — only the HI byte of each Q1.15 pair (e.g. `W_0_RE_HI` at `0x30`) actually reaches the combiner; the corresponding LO byte (`0x31`, etc.) is write-only and silently discarded by hardware. Effective weight precision is Q0.7 (int8, ±127), not the full Q1.15 the shadow bank register names imply. Firmware should quantize weights to int8 before committing. Confirmed by `rtl-test/tb/test_weight_gen_spi_flow.py` (SGE job 3286, bit-exact vs. oracle).
+**Precision note:** `mrc_combiner.v` takes `signed [7:0]` weight inputs — only the HI byte of each Q1.15 pair (e.g. `W_0_RE_HI` at `0x30`) actually reaches the combiner; the corresponding LO byte (`0x31`, etc.) is stored and reads back, but the combiner ignores it. Effective weight precision is Q0.7 (int8, ±127), not the full Q1.15 the shadow bank register names imply. Firmware should quantize weights to int8 before committing. Confirmed by `rtl-test/tb/test_weight_gen_spi_flow.py` (SGE job 3286, bit-exact vs. oracle).
 
 ---
 
@@ -635,7 +633,7 @@ Only meaningful when `PSRAM_CTRL.QSPI_OWNER=0` and `PSRAM_CTRL.PSRAM_EN=1`. Expo
 | Bits | Field | Description |
 | --- | --- | --- |
 | [1:0] | `STATE` | Controller state (0 = UNINIT, 1 = QE_INIT, 2 = WRITE, 3 = REPLAY; see `psram_buf_ctrl.v` `state_dbg`). **There is no IDLE encoding** — do not gate anything on one. For debug readback poll `DBG_BUSY` (0x75[7]) instead; it already folds in `QSPI_OWNER`, `packet_active`, an in-flight fetch or commit, and `!INIT_DONE`. |
-| [2] | `SAMPLE_SKIP` | Sticky: an `iq_valid` arrived while the QPI engine was busy and a sample was not captured. Always 0 at 125/250 kHz (timing budget guarantees no skip); non-zero only out of spec. Clear via `PSRAM_CLR_ERR` (0x70[1]) |
+| [2] | `SAMPLE_SKIP` | Sticky: an `iq_valid` arrived while the QPI engine was busy and a sample was not captured. Capture and replay alone never set it at 125/250 kHz. A debug access (`0x75`) made while the receiver is capturing sets it and costs one sample. Samples lost while `QSPI_OWNER=1` do **not** set it: do not take the bus during a packet. Clear via `PSRAM_CLR_ERR` (0x70[1]) |
 | [3] | `INIT_DONE` | QE init sequence complete |
 | [4] | `REPLAY_ACTIVE` | Replay in progress |
 | [5] | `REPLAY_MISSED` | Sticky: `packet_end` arrived before replay started |
@@ -662,7 +660,7 @@ Available when `PSRAM_DBG_CTRL.DBG_BUSY=0` (0x75[7]) — the single gate, which 
 
 Typical bring-up use: write an address-encoded pattern (each 8-byte line carries its own address as payload), then read every line back and compare — a single sweep that catches stuck `SIO` bits, quad-line shorts, and address aliasing with the decimator/RF path switched off.
 
-`DBG_BUSY` is held (and reads of `0x76` return 0x00) while `packet_active=1` or `QSPI_OWNER=1`. Debug reads and writes are serviced in spare sub-cycles from the `S_WRITE` idle slot (capture writes take priority; a pending fetch is serviced before a pending commit) and do not disrupt normal capture or replay (see TRPR-PSR-017). A debug access triggered while the free-running circular capture is active still collides with the very next capture write, exactly like the read path — `SAMPLE_SKIP` flags the one dropped sample cleanly (Open Risks #30).
+`DBG_BUSY` is held (and reads of `0x76` return 0x00) while `packet_active=1` or `QSPI_OWNER=1`. Debug reads and writes are serviced in spare sub-cycles from the `S_WRITE` idle slot (capture writes take priority; a pending fetch is serviced before a pending commit; see TRPR-PSR-017). They are refused during a packet, but outside one each access, and each `AUTO_INC` refetch, drops the next captured sample and sets `SAMPLE_SKIP` (Open Risks #30). If that sample belongs to a preamble, the lock can come one symbol later and the replayed packet is one sample short from there on. Use the debug port with `RX_HOLD` set.
 
 `PSRAM_DBG_DATA` (`0x76`) and `PSRAM_DBG_WDATA` (`0x79`) are exempt from SPI burst address auto-increment: repeated data bytes in a burst re-access the same port, with the port's own internal byte index advancing through the 8-byte line.
 

@@ -154,7 +154,7 @@ The ASIC digital signal chain (all synchronous at 32 MHz):
 6. **Training Accumulator** (`training_acc.v`) — all-pairs cross-correlator: 6 Z_kl pairs (C(4,2)) + 4 Z_kk diagonal. Z_kl pairs → firmware weight computation (MRC row-sum or eigenvector) via reg_bank 0x40–0x63 (24-bit [31:8] readback; Zdiag at 0x64–0x6F). Noise mode: firmware write to TACC_NOISE_TRIG (0x1F) arms accumulator without sc_lock; Z_kk ≈ σ²_k·n_acc for noise EMA. Register map is 7-bit (0x00–0x7F) — see planning/Register Map.md.
 7. **Packet Control FSM** (`packet_ctrl_fsm.v`) — controls packet phase/`packet_active`, W gating, mode latching (`buf_freeze` and `safe_switch` no longer exist)
 8. **Weight Generation** — firmware-only (no `weight_gen.v` in RTL, TRPR-WGN-001): the host reads Z over SPI, computes W (MRC row-sum or power-iteration eigenvector, `sim/models/eigvec_fw.py`), writes the W shadow (0x30–0x3F) and pulses `WGT_CTRL.W_COMMIT`
-9. **MRC Combiner** (`mrc_combiner.v`) — ŷ[n] = w^H·x[n], int32→int8 (÷2 guard shift)
+9. **MRC Combiner** (`mrc_combiner.v`) — ŷ[n] = Σ w_k·x_k[n] (host writes w already conjugated), int32→int8 (÷2 guard shift)
 10. **ΣΔ Re-modulator** (`sd_remod.v`) — 3rd-order NTF synthesised for **OSR=64** (int8 in at 500 kS/s, 1-bit out at 32 MS/s), input must be < −3 dBFS (wrap-around causes permanent instability)
 
 **Control plane:** no on-chip CPU, SPI master, or JTAG. The host SPI slave (RPi) is the only master of the hand-written `reg_bank.v` (7-bit map 0x00–0x7F; *not* Python-generated — see TRPR-REG-005 note in planning/Traceability.md); sticky IRQ_STATUS drives the `IRQ_OUT` pad. The Grouper `GRP_*` bus and `IRQ_GROUPER` were removed on 2026-09-01. SX1257 configuration is external (TRPR-SPM-001). Top-level integration: `src/top/trouper_top.v`.

@@ -548,7 +548,7 @@ MOSI/MISO to the ChipKit SPI header, GPIO25 (pin 22) <- R11 IRQ, GND).
 1. Arty: `make run_eth_fw` with **SW0 down** (firmware enables PSRAM, sets defaults).
 2. Flip **SW0 up** (Pi owns the chip SPI; MicroBlaze SPI writes become no-ops).
 3. Pi (`raspi-config` SPI on; `pip install numpy spidev`, `apt install python3-libgpiod`):
-   `python3 pi_blind_host.py --sf 7 --bw 250 --lag 2` — checks CHIP_ID 0xA7,
+   `python3 pi_blind_host.py --target arty --sf 7 --bw 250 --lag 2` — checks CHIP_ID 0xA7,
    configures blind mode, then services every block IRQ and prints deadline
    misses + p50/p99/max IRQ-to-Z-read latency vs the gap every 10 s.
    `--poll spi` if the IRQ wire is not connected; `--lag 1` for the hard case.

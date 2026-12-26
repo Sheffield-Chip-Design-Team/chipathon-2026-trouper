@@ -141,7 +141,7 @@ same-packet replay delay line"]
             XMUX{"replay_active
 mux"}
             COMB["MRC Combiner
-ŷ[n] = w^H·x[n] per sample
+ŷ[n] = Σ w_k·x_k[n] per sample
 time domain · int32→int8 (÷2)"]
             REMOD_A["ΣΔ Re-mod
 3rd order · int8 → 1-bit"]
@@ -252,8 +252,8 @@ The following SX1257 pins require a PCB-level decision; none connect to ASIC pad
 Trouper has its own SPI bus, because it drives `SPI_MISO` even when deselected
 (issue #71). The SX1302 stays on SPI0. On a Raspberry Pi 3B, SPI1 is MOSI
 GPIO20, MISO GPIO19, SCLK GPIO21 and CE0 GPIO18 (`dtoverlay=spi1-1cs`); GPIO19–21
-are also the I2S pins. **Planned, not yet tested:** the bench and the Pi hosts
-still use SPI0.
+are also the I2S pins. **Planned, not yet tested:** the bench
+uses SPI0; the Pi hosts take `--bus 1`.
 
 | Signal | Direction | Description |
 | --- | --- | --- |

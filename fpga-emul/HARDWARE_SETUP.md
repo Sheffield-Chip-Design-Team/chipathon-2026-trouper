@@ -318,20 +318,20 @@ Notes:
 
 #### Raspberry Pi blind host
 
-Run from `fpga-emul/` on the Pi. The default target is the Arty at 8 MHz.
-For taped-out A40 use the second command, which limits SPI to 2 MHz.
-Both use SPI0 CE0. A40 drives MISO continuously, so isolate that line
-from other SPI devices (the board plan puts Trouper on SPI1, which these hosts
-do not yet open). Cold-start the PSRAM and chip together after reset.
+Run from `fpga-emul/` on the Pi. The default target is the taped-out A40: SPI1 at 2 MHz, because A40 drives MISO
+continuously and cannot share a bus (wiring: [guide, 4.1](../docs/System%20and%20Integration%20Guide.md)). For the Arty
+give `--target arty`: SPI0 CE0 at 8 MHz. `--bus` and `--cs` override this. At 2 MHz blind mode cannot keep up at
+SF7/250 kHz, and the program refuses settings whose SPI time does not fit the gap. On A40 run
+`a40_bringup.py` first.
 
 ```sh
 python3 tools/pi_blind_host.py --target arty --poll spi --lag 2
-python3 tools/pi_blind_host.py --target a40 --poll spi --lag 2 --trim 0
+python3 tools/pi_blind_host.py --sf 9 --bw 250 --poll spi --lag 2 --trim 0
 ```
 
 The host accepts SF7–12, windows of 8–15 symbols and read trim 0–4.
 Omitting `--trim` keeps a safe existing value. Optional `--sc-thr` accepts
-0 through 0xFFF and updates both bytes under RX_HOLD. The detector is
+1 through 0xFFF and updates both bytes under RX_HOLD. The detector is
 inactive in blind mode. The trim and threshold persist after exit.
 
 The host checks the training window before and after reading covariance,
@@ -339,8 +339,10 @@ discards incomplete or saturated blocks and verifies each weight write.
 It sets post-gain to zero and remodulator backoff to one during the run.
 The weight limit accounts for the signed high bytes used by the combiner,
 so output level can be lower than in earlier full-scale bench runs.
-On exit it restores the previous gain and replay delay and disables blind mode.
-It never issues packet commits, noise triggers or PSRAM debug commands.
+On exit it restores the previous gain and replay delay, disables blind mode and leaves `RX_HOLD`=1, so nothing is
+received until the next program starts.
+It never issues packet commits or noise triggers. PSRAM debug commands are used
+once, before starting, to write and read back two lines.
 
 Check the JSONL fields `in_gap`, `used`, `saturated` and `w_us` on real hardware.
 SPI readback cannot undo a late write to live weights. Pi scheduling and
@@ -348,23 +350,25 @@ SPI overhead count against the one-symbol gap, only 512 µs at SF7/BW250.
 
 #### Raspberry Pi packet-triggered MRC
 
-Copy `tools/pi_packet_host.py`, `tools/pi_blind_host.py`, `tools/eig4.c` and
+Copy `tools/pi_packet_host.py`, `tools/pi_blind_host.py`, `tools/a40_bringup.py`, `tools/eig4.c` and
 `tools/commit4.c` into the same Pi directory. The packet host imports the SPI and
-weight helpers and compiles the C files with `gcc` on first use. Use SPI0 CE0
-with SW0 up and no other register master. The recorded trials used the bench
+weight helpers and compiles the C files with `gcc` on first use. The default is A40 on SPI1. For the Arty add
+`--target arty` (SPI0 CE0) with SW0 up and no other register master. The recorded trials used the bench
 image built from the job 9813 RTL, with the MicroBlaze looping an 8192-sample
 SF7/BW250 recording (plus a 40000-sample gap and a little noise) through the
 sigma-delta injector. The host polls over SPI at 2 MHz, so no IRQ wire is
 needed.
 
 ```sh
-python3 pi_packet_host.py --sf 7 --bw 250 --seconds 300
+python3 pi_packet_host.py --target arty --sf 7 --bw 250 --seconds 300
 ```
 
 The host programs four branches, two detector hits, threshold 256, an
-eight-symbol training window, 80-symbol packet timeout, one symbol of
+eight-symbol training window, a packet timeout for the longest payloads (`--max-payload BYTES` or
+`--timeout-syms` shorten it, and with it the time the chip is deaf after each lock), one symbol of
 backdate and 1500 samples of replay margin. It leaves this profile loaded
-with RX_HOLD asserted at exit. A40 requires a cold start with PSRAM.
+with RX_HOLD asserted at exit. On A40, start with the PSRAM
+power-cycled; if only `RESETB` is available, run the write/read check of `a40_bringup.py` after it (errata, "PSRAM reset").
 
 The Pi follows the acquisition-to-training-complete transition and uses
 SC_LOCK_SNAP to identify the packet. By default it reads all of Z and takes the

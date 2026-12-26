@@ -153,7 +153,7 @@ mode, `ZDIAG_k ≈ σ²_k × n_acc` with `NOISE_READY` gating out SC-contaminate
 
 ### Block 7 — SPI Slave (host interface)
 
-**Pass criterion:** All register R/W operations via RPi SPI0 match expected values. CHIP_ID reads `0xA7`. Reset values match the map on every implemented address, and RO/W1P/W1C behaviour matches the map's access column.
+**Pass criterion:** All register R/W operations via RPi SPI1 match expected values. CHIP_ID reads `0xA7`. Reset values match the map on every implemented address, and RO/W1P/W1C behaviour matches the map's access column.
 
 **Method:**
 - cocotb testbench simulates RPi SPI master; write and read back every defined register
@@ -223,7 +223,7 @@ Connects `I_IN`/`Q_IN` to `I_OUT`/`Q_OUT` inside the SX1257 — validates the ro
 
 ### RF loopback (SX1257 §3.8.2)
 
-See [Frontend Calibration Procedure](../Frontend%20Calibration%20Procedure.md) for the full step-by-step procedure to derive `cal_j` from RF loopback or external common-tone measurements and program the `CAL` registers.
+See [Frontend Calibration Procedure](Frontend%20Calibration%20Procedure.md) for the full step-by-step procedure to derive `cal_j` from RF loopback or external common-tone measurements and program the `CAL` registers.
 
 | Test | Method | Pass criterion |
 | --- | --- | --- |
@@ -256,6 +256,9 @@ These checks are intended to de-risk coherent combining before full packet-path 
 ---
 
 ## Integration test — full MIMO path
+
+In simulation this is covered by `cocotb/pi_host` (real Pi programs on the RTL), `cocotb/e2e_flow` (combiner output against
+the spec), `cocotb/netlist_modes` and `cocotb/netlist_timing` (final netlist without and with delays). See `cocotb/README.md`.
 
 First test with all blocks connected. Run after all block tests pass.
 

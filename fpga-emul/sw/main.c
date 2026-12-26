@@ -1574,11 +1574,14 @@ static void process_rx(unsigned rlen) {
  * SX1257 helpers (same as AFE eval firmware) — unchanged, still on
  * axi_quad_spi_0 (SpiInst)
  * ----------------------------------------------------------------------- */
-#define SX1257_REG_MODE    0x01
-#define SX1257_REG_FRF_MSB 0x04
-#define SX1257_REG_FRF_MID 0x05
-#define SX1257_REG_FRF_LSB 0x06
-#define SX1257_MODE_RX     0x05
+/* Datasheet rev 1.2, tables 5-2 to 5-4. 0x04-0x06 are the TX frequency. */
+#define SX1257_REG_MODE    0x00
+#define SX1257_REG_FRF_MSB 0x01
+#define SX1257_REG_FRF_MID 0x02
+#define SX1257_REG_FRF_LSB 0x03
+#define SX1257_REG_RX_BW   0x0D
+#define SX1257_MODE_RX     0x03   /* StandbyEnable + RxEnable */
+#define SX1257_RX_BW_32M   0xF9   /* reset value 0xFD with RxAdcTrim = 110 for a 32 MHz reference */
 /* FRF for 868 MHz: 0xD90000 */
 
 /* Enable/disable the RFFE NSS decoder (see NSS_EN_* above). All-deselect
@@ -1599,6 +1602,7 @@ static void sx1257_write(u8 chip, u8 reg, u8 val) {
 static void sx1257_init_chip(u8 chip) {
     sx1257_write(chip, SX1257_REG_MODE,    0x01); /* standby */
     usleep(1000);
+    sx1257_write(chip, SX1257_REG_RX_BW,   SX1257_RX_BW_32M);
     sx1257_write(chip, SX1257_REG_FRF_MSB, 0xD9);
     sx1257_write(chip, SX1257_REG_FRF_MID, 0x00);
     sx1257_write(chip, SX1257_REG_FRF_LSB, 0x00);
