@@ -13,7 +13,7 @@ Time-domain, sample-by-sample combining of 4 antenna inputs using weight vector 
 
 **MRC:** inner product — scalar output
 ```
-y[n] = sat8( (w^H · x[n] >>> 8) << pgs )
+y[n] = sat8( (Σ w_k · x_k[n] >>> 8) << pgs )      # w_k is written already conjugated
 //  4 complex MACs → int32 accumulator
 //  >>> 8  Q0.7 guard shift  (÷256, i.e. effective weight = W_byte / 128)
 //  << pgs  adaptive post-gain shift (COMB_POST_GAIN_SHIFT, 0–7)
@@ -111,7 +111,7 @@ The `90` target preserves roughly -3 dBFS headroom for the ΣΔ re-modulator. La
 
 ```
 NO_W / ACQUIRING:   y = x[bypass_sel]                      // int8 direct, no shift
-W_VALID, MODE=0:    y = sat8((w^H·x >>> 8) << pgs)         // MRC: Q0.7 guard + post-gain
+W_VALID, MODE=0:    y = sat8((Σ w_k·x_k >>> 8) << pgs)        // MRC: Q0.7 guard + post-gain
 MODE=1 passthrough: y = x[bypass_sel]                      // int8 direct, no shift
 ```
 

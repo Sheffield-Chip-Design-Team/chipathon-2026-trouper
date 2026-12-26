@@ -4,12 +4,13 @@
 #
 # Usage (inside the chipathon26 container):
 #   make            # netlist (GATES=1, default)
-#   make GATES=0    # same test on the RTL
+#   make GATES=0    # same tests on the RTL
+#   make GATES=0 WRITE=1 COCOTB_TEST_MODULES=test_netlist_signature   # re-record golden.json after an RTL change
 
 SIM           ?= icarus
 TOPLEVEL_LANG  = verilog
 TOPLEVEL            = tb_trouper_cocotb
-COCOTB_TEST_MODULES = test_netlist_gls
+COCOTB_TEST_MODULES = test_netlist_signature,test_netlist_gls
 
 DESIGN_ROOT   ?= /foss/designs/lora-mimo
 SRC            = $(DESIGN_ROOT)/src

@@ -1,0 +1,16 @@
+# serial_mul13 (detector): control. The products are checked exhaustively by mul13_all.cpp.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+prove: depth 2
+cover: mode cover
+cover: depth 24
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal mul13.v
+prep -top serial_mul13
+[files]
+build/mul13.v

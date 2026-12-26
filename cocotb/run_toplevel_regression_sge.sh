@@ -77,14 +77,14 @@ XFAIL_RISKS="pkt_timeout_states:#64 dbg_qpi_busy:#67 packet_end_capture:#84"
 SUITES_PADRING="padring_integration"
 
 # 2026-12 verification gap review (reports/verification-gap-review-2026-12.md). Own group:
-# the e2e_* firmware-flow suites are long. gap_issues* hold expect_fail contract tests for
+# the e2e_* firmware-flow suites are long. gap_issues* hold known_issue contract tests for
 # open issues, so the whole group is green on the current RTL. Run with SUITE_GROUPS=gap.
 SUITES_GAP="gap_ctrl gap_psram_pins gap_psram_trim gap_sc gap_tacc gap_dec gap_remod \
-gap_issues gap_issues_sc e2e_flow e2e_extra e2e_limits e2e_headroom"
+gap_issues gap_issues_sc gap_psram_reset gap_errata pi_host e2e_flow e2e_extra e2e_limits e2e_headroom e2e_overlap fcov_fill ctrl_combo array_combo chip_limits"
 
 # The routed netlist in final/nl (Git LFS), run functionally with zero-delay
 # cell models. Run with SUITE_GROUPS=gls (or =all).
-SUITES_GLS="netlist_gls"
+SUITES_GLS="netlist_gls netlist_modes"
 
 # Per-suite extra make arguments. trouper_capture is the only suite whose
 # in-test defaults do not land on a packet burst -- the window below was
@@ -146,6 +146,8 @@ run_one() {
     local suite=$1
     local out="$RUN_OUT/cocotb_$suite"
     local t0=$SECONDS
+    # make does not see included files, so a kept build could test an old bench
+    [ -z "$(find "$DESIGN_ROOT/src" "$DESIGN_ROOT/cocotb/hdl" "$DESIGN_ROOT/cocotb/$suite" -type f -newer "$out/sim_build/Vtop" 2>/dev/null | head -1)" ] || rm -rf "$out/sim_build"
     mkdir -p "$out/sim_build"
     # The parent reads this file for the summary: under `xargs -P` the child
     # exit codes are not recoverable, and grepping the log for "FAIL" is not
@@ -246,7 +248,7 @@ echo "FAILED:$FAILED"
 echo "logs under $RUN_OUT/cocotb_<suite>/run.log"
 
 # A verdict only covers what ran. Name the xfail benches that did not, and the
-# expect_fail tests that "pass" by confirming an open bug.
+# known_issue tests that "pass" by confirming an open bug.
 NOT_RUN=""
 for entry in $XFAIL_RISKS; do
     case " $(echo $SELECTED) " in
@@ -260,7 +262,7 @@ if [ -n "$NOT_RUN" ]; then
     NOTE="; xfail benches NOT run"
 fi
 case " $(echo $SELECTED) " in *" gap_"*|*" e2e_"*)
-    echo "NOTE: gap_*/e2e_* contain expect_fail tests for open issues; a PASS there means the issue is still present."
+    echo "NOTE: gap_*/e2e_* contain known_issue tests for open issues; a PASS there means the issue is still present."
     ;;
 esac
 if [ -z "$FAILED" ] && [ -z "$UNASSIGNED" ] && [ -z "$SKIPPED" ]; then

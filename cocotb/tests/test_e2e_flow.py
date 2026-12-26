@@ -6,7 +6,7 @@ def _mk(name, **kw):
     async def t(dut):
         cfg = Cfg(name=name, **kw)
         res, rec = await run_flow(dut, cfg)
-        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     t.__name__ = name
     t.__qualname__ = name
     return cocotb.test()(t)

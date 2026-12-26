@@ -23,7 +23,7 @@ Key features:
 
 | Port | Direction | Width | Description |
 | --- | --- | --- | --- |
-| `HOST_CS` | in | 1 | Active-low chip select from RPi SPI0 CE1 |
+| `HOST_CS` | in | 1 | Active-low chip select from RPi SPI1 CE0 |
 | `HOST_SCK` | in | 1 | SPI clock from RPi (up to 2 MHz) |
 | `HOST_MOSI` | in | 1 | Data from RPi |
 | `HOST_MISO` | out | 1 | Data to RPi |

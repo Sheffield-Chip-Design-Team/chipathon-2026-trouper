@@ -345,14 +345,12 @@ module psram_buf_ctrl_formal (
     // wr_ptr at the sub==58 dispatch (the RTL's overflow set condition)
     // would need gap == 0 in phase 2 — excluded by the [16, MAXG+8] bound.
     //
-    // MAXG = 2^22 (4 MB): generous cover for the true worst-case entry gap =
-    // SC-latency backlog (≤ 2^20 bytes, group H bound) + training window
-    // (≤ 15 syms × 16384 samples × 8 = 1.9 MB, SF12/BW125) + margin
-    // (≤ 65535 samples × 8 = 0.5 MB) + replay backdate (≤ 3 syms × 16384 ×
-    // 8 = 0.39 MB, REPLAY_BACKDATE_SYMS 0x7B, Open Risk #81) ≈ 3.93 MB —
-    // still < MAXG and < 2^23−8, which is all the overflow argument needs.
+    // MAXG covers the worst entry gap: SC latency (at most 2^20 bytes, group H) + training window (at most 15 symbols
+    // x 16384 samples x 8 = 1.9 MB, SF12/BW125) + W-pending allowance (5 symbols, 0.66 MB) + margin (65535 samples x 8
+    // = 0.5 MB) + replay backdate (3 symbols, 0.39 MB) = 4.59 MB. The bound is the largest the overflow argument
+    // allows, 2^23 - 16. (It was 2^22, which left out the W-pending allowance and did not cover SF12/BW125.)
     // -----------------------------------------------------------------------
-    localparam [22:0] MAXG = 23'd4194304; // 2^22
+    localparam [22:0] MAXG = 23'd8388592; // 2^23-16
 
     wire [22:0] gap_now = (wr_ptr - rd_ptr) & 23'h7FFFFF;
 
@@ -531,8 +529,8 @@ module psram_buf_ctrl_formal (
         else if (packet_active) pkt_ctr <= pkt_ctr + 22'd1;
         else                    pkt_ctr <= 22'd0;
 
-    always @(posedge clk_32m)
-        if (rst_n) m_packet_bounded: assume (pkt_ctr < PKT_MAX_CYCLES);
+    // No bound on the packet length is assumed: the limit of 2,097,152 clocks (65 ms) that stood here cut the
+    // proof off inside the training of an SF12 packet. The proof passes without it (2026-12-26).
 
     always @(posedge clk_32m)
         if (rst_n)
@@ -637,5 +635,16 @@ module psram_buf_ctrl_formal (
             a_buf_base_matches_full_precision: assert (
                 buf_base == ((wr_ptr_at_arm_q - full_back_bytes_at_arm_q[22:0]) & 23'h7FFFFF)
             );
+
+    // Non-vacuity (task `cover`): under all the assumptions above the states the proofs talk about are reached.
+    // Not covered: del_valid needs a full delay line (at least 256 samples, 16,384 clocks), far beyond this depth.
+    always @(posedge clk_32m) if (rst_n) begin
+        c_write:         cover (state == S_WRITE);
+        c_buf_active:    cover (buf_active);
+        c_replay_entry:  cover (state == S_WRITE && wait_armed && wait_cnt == 16'd0 && !qpi_busy && psram_en && !packet_end);
+        c_replay:        cover (state == S_REPLAY);
+        c_replay_active: cover (replay_active);
+        c_missed:        cover (replay_missed);
+    end
 
 endmodule

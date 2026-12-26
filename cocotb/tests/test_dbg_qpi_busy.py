@@ -64,6 +64,10 @@ async def test_qpi_busy_probe_stuck_after_init(dut):
     assert (await spi_read(dut, REG_DBG_CTRL1)) == ctrl(G_PSRAM, sel=0, en=True), \
         f"{tag}: DBG_CTRL1 not stored"
 
+    # state 0 before PSRAM_EN, so the probe must be 0 here: a pad that never moves is another bug
+    await Timer(8 * CLK_NS, unit="ns")
+    assert int(dut.IRQ_OUT.value) & 1 == 0, f"{tag}: probe pad is not 0 before the PSRAM is enabled"
+
     await release_rx_hold(dut)
 
     # bring PSRAM up

@@ -117,7 +117,7 @@ def interface():
 @pytest.fixture(scope="module")
 def top():
     src = TOP.read_text()
-    m = re.search(r"module trouper_top \((.*?)\n\);", src, re.S)
+    m = re.search(r"module trouper_top (?:#\(.*?\n\) )?\((.*?)\n\);", src, re.S)
     assert m, "could not locate the trouper_top port list"
     portlist, body = m.group(1), src[m.end():]
     inputs = set(re.findall(r"input\s+wire\s+(?:\[[^\]]+\]\s+)?(\w+)", portlist))

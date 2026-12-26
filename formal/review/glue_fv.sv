@@ -51,20 +51,29 @@ module glue_fv (
         .dbg_rd_trig(1'b0), .dbg_data_pop(1'b0), .dbg_busy(), .dbg_data(), .dbg_wdata(8'd0), .dbg_wdata_push(1'b0), .dbg_wr_trig(1'b0),
         .rd_wait_trim(4'd0));
     // observers
-    reg [6:0] low_cnt, sck_cnt; reg ce_q, ra_q, ba_q, pa_q;
-    always @(posedge clk or negedge rst_n) if (!rst_n) begin low_cnt <= 0; sck_cnt <= 0; ce_q <= 1; ra_q <= 0; ba_q <= 0; pa_q <= 0; end else begin
-        ce_q <= ce_n; ra_q <= replay_active; ba_q <= buf_active; pa_q <= packet_active;
+    reg [6:0] low_cnt, sck_cnt; reg ce_q, ra_q, ba_q, pa_q, pa_q2;
+    always @(posedge clk or negedge rst_n) if (!rst_n) begin low_cnt <= 0; sck_cnt <= 0; ce_q <= 1; ra_q <= 0; ba_q <= 0; pa_q <= 0; pa_q2 <= 0; end else begin
+        ce_q <= ce_n; ra_q <= replay_active; ba_q <= buf_active; pa_q <= packet_active; pa_q2 <= pa_q;
         low_cnt <= ce_n ? 7'd0 : low_cnt + 7'd1;
         sck_cnt <= ce_n ? 7'd0 : sck_cnt + {6'd0, sck_en};
     end
     wire burst_end = ce_n && !ce_q;           // CE# just rose; sck_cnt = SCK pulses inside the burst
     wire in_replay_q = ra_q;
     always @(posedge clk) if (rst_n && past) begin
-        // (1) harness assumption m_buf_active_implies_packet_active, checked against the real glue
+        // (1) buf_active implies packet_active: false on the real glue for 2 clocks at packet end (issue #74)
+`ifdef STRICT
         g_buf_active_implies_packet_active: assert (!buf_active || packet_active);
-        // (2) every CE#-low burst outside QE init carries a legal SCK count (write 24, del-read 20, replay-read 32)
+`endif
+        // (1b) the form both PSRAM proofs assume (m_buf_active_implies_packet_active): at most 2 clocks late
+`ifdef RELAXED
+        g_buf_active_within_2: assert (!buf_active || packet_active || pa_q || pa_q2);
+`endif
+        // (2) every CE#-low burst outside QE init carries a legal SCK count (write 24, del-read 20, replay-read 32).
+        // False when packet end cuts a replay read (issue #74).
+`ifdef BURST
         if (burst_end && st != 3'd1 && st != 3'd0)
             g_burst_len_legal: assert (sck_cnt == 7'd24 || sck_cnt == 7'd20 || sck_cnt == 7'd32);
+`endif
         c_abort_any:  cover (burst_end && ra_q && !replay_active);                 // packet end cut a burst
         c_abort_data: cover (burst_end && ra_q && !replay_active && sck_cnt >= 7'd9 && sck_cnt < 7'd24);
         c_replay_done: cover (burst_end && sck_cnt == 7'd32);

@@ -34,7 +34,7 @@ Severity is the risk to working silicon from the current `final/` layout.
 | 3 | High (lifetime) | VSS Metal4 ring carries 8.5 mA in a 5 um segment (2.54x the DC limit) and its Via4 stack 2.42x; VDD Via4 1.26x. IR drop with current entering at the real pad landings is 49 mV (VDD) + 45 mV (VSS); 89 mW, 27 mA at typical | PDN solve on the routed grid with activity from the taped-out netlist (not in this branch) |
 | 4 | Known, accepted by the team | 32 MHz is not met at SS 3.0 V: flow WNS -29.37 ns at 125 C. The re-modulator loop is -6.37 ns at SS 125 C and meets at SS -40 C (+5.15 ns). Typical +1.75 ns, hold met at all corners. The team plans a raised rail for slow parts | `tools/signoff_checks/sta_remod_loop.tcl` |
 | 5 | High (board) | `SPI_MISO_OE` is tied high, but System Architecture puts Trouper and the SX1302 on the same SPI0 bus (CS1 and CS0) | `src/top/trouper_top.v:379`, `planning/System Architecture.md` host SPI rows |
-| 6 | Medium | `RESETB` reaches 5,008 core flops asynchronously with no synchroniser; release timing relative to `IQ_CLK` becomes a board requirement | `tools/signoff_checks/cdc_structural.tcl` |
+| 6 | Medium | `RESETB` reaches 5,038 core flops asynchronously (5,627 pins in all) with no synchroniser; release timing relative to `IQ_CLK` becomes a board requirement | `tools/signoff_checks/cdc_structural.tcl` |
 | 7 | Medium | A `W_COMMIT` outside its packet (late host, or firmware reacting to the `TRAINING_DONE` of a noise window) write-locks the weight shadow: the next packet is combined with stale weights and `W_MISSED` stays 0 | `gap_issues`: `issue_idle_commit_must_not_lock_out_next_packet` |
 | 8 | Medium | Both PSRAM proofs assume `buf_active` implies `packet_active`. The top-level glue breaks that for 2 clocks at every packet end, and a repo assertion fails once the real timing is modelled | `formal/review`: `glue_buf_active`, `psram_real_packet_end` |
 | 9 | Low | `PACKET_STATUS.W_PENDING` stays 1 after an accepted commit and in IDLE | `gap_issues`: `issue_w_pending_clears_after_commit` |
@@ -59,8 +59,8 @@ Severity is the risk to working silicon from the current `final/` layout.
 
 | Run | Result |
 |---|---|
-| Repo core regression on the taped-out RTL | 64 suites pass, clean |
-| `gap_*` suites (7) | 28 of 28 pass |
+| Repo core regression on the taped-out RTL | 63 suites pass, clean |
+| `gap_*` suites (7) | 27 of 27 pass |
 | `gap_issues`, `gap_issues_sc` | 8 fail as expected, 1 control passes |
 | `e2e_flow` / `e2e_extra` / `e2e_limits` / `e2e_headroom` | 113 / 49 / 36 / 1 tests, all as marked: 185 pass, 14 known-limit tests fail as expected |
 | `formal/review/run.sh` | 10 pass, 2 fail as expected, negative control fails as it must |
@@ -69,3 +69,44 @@ Severity is the risk to working silicon from the current `final/` layout.
 | Logic equivalence, taped-out netlist vs RTL on `main` | equivalent, 5,667 flops paired (5 renamed: `u_sio_antN.a`, `active_mode`); gate, swapped-pin and RTL faults all caught |
 | Sign-off steps re-run from `final/def` | Magic DRC 0, LVS 0 errors, XOR 0, antenna 0; typical setup +1.75 ns, hold +0.11 ns worst |
 | Taped-out GDS vs streamout of `final/def` | identical except the twelve power bridges |
+| Host SPI bench on the taped-out netlist with routed delays | 16 of 16 at typical, fast -40 C and slow 125 C |
+| Whole packet replayed pin-for-pin into the taped-out netlist with routed delays (986,157 clocks, flops start random, every output compared with the RTL on every clock) | typical and fast -40 C: 0 mismatches, 0 of 5,568 SPI read bits wrong, 0 timing-check messages. Slow 125 C: 789,169 mismatches, 1,032 SPI read bits wrong, 153,838 timing-check messages (the 32 MHz slow-corner failure, #70). One SF/BW setting, one packet |
+| Full KLayout rule deck on the taped-out GDS, 769 rule categories | five metal-density minimums on the stand-alone block, nothing else |
+| Organisers' pad-ring and audit tool on the taped-out data | no errors, all 159 pins match by name |
+| Code coverage of the core regression | line 97.1 %, branch 96.8 %, expression 97.8 %, toggle 94.1 % |
+
+## Planted-bug campaign on the taped-out RTL
+
+152 single-line bugs, each on the same statement as in the earlier campaign on job 10571 (a 153rd targeted the QPI-exit step, which the silicon does not have).
+
+| Tests | Caught |
+|---|---|
+| Existing repo regression | 113 of 152 (74 %) |
+| With the `gap_*` and `e2e_*` suites and `formal/review` proofs | 144 of 152 (95 %) |
+
+The eight left:
+
+- 304 (`reg_we` stretch), 306 (strobe chip-select gate), 518 (SCK gate when the host owns the bus): judged equivalent or unreachable in this design.
+- 514 (`OVERFLOW` never set): the flag cannot fire, by argument rather than proof.
+- 109 (noise drain wait), 110 (`sigma2_valid` at a simultaneous lock): change the point from which a lock spoils a noise window.
+- 127 (SPI write on the enable phase), 133 (peer lock without idle-line check): change timing only, in ways no requirement covers.
+
+Bug 516 (an extra PSRAM clock pulse per write) was only visible in a counter printed by the pin model; `t_write_burst_length` in `gap_psram_pins` now asserts on it.
+
+Eleven further bugs were planted against the repo's own proofs. The proofs catch five. A simulation suite catches five of the other six. The last, `bringup_src` starting its tone divider at 1 instead of 0, is caught by nothing; it shifts the debug tone by one clock.
+
+## Corrections (25 December 2026)
+
+A second review of this report, on updated tools, found these statements wrong or too broad. The first three are
+corrected in the text above.
+
+| Statement | Correction |
+|---|---|
+| Core regression: 64 suites | 63 |
+| `gap_*` suites: 28 tests | 27 |
+| `RESETB` reaches 5,008 core flops | 5,038 with an asynchronous reset pin, 5,627 pins in all, on job 9813 |
+| Planted bugs 109 and 110 are timing only | They change behaviour: the point from which a lock spoils a noise window |
+| The existing regression catches 113 of 152 planted bugs | At least 113. The bugs were run against a subset of the suites |
+| Gate-level replay covers one packet | Two packets, at one SF and bandwidth. The bench aligns all inputs to the core clock, so it does not test asynchronous crossings or PSRAM read timing |
+| Known-limit tests "fail as expected" | They accepted any failure. Each now has to fail with its own recorded message (`cocotb/tests/known_issue.py`, `formal/review/run.sh`) |
+| Accumulator check: discard Z at the rail | Not enough: a clamped cross term can come back into range. Discard if any diagonal is at or above `0x7FFFFF` |

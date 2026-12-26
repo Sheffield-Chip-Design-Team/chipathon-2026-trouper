@@ -1,0 +1,4 @@
+`verilator_config
+public_flat_rw -module "tb_trouper_cocotb" -var "*"
+public_flat_rw -module "psram_model" -var "*"
+public_flat_rw -module "sig_bench" -var "*"

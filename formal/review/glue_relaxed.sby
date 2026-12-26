@@ -1,0 +1,17 @@
+# The packet-end form of the assumption both PSRAM proofs rest on (m_buf_active_implies_packet_active in
+# psram_buf_ctrl_formal.sv), checked on the real packet_ctrl_fsm + psram_buf_ctrl + glue. Bounded: 230 clocks from reset.
+[tasks]
+bmc
+[options]
+bmc: mode bmc
+depth 230
+[engines]
+smtbmc
+[script]
+read_verilog -sv psram_buf_ctrl.v packet_ctrl_fsm.v
+read_verilog -sv -formal -D RELAXED glue_fv.sv
+prep -top glue_fv
+[files]
+../../src/control/psram_buf_ctrl.v
+../../src/control/packet_ctrl_fsm.v
+glue_fv.sv

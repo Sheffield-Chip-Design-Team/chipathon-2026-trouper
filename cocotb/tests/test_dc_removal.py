@@ -9,7 +9,7 @@ import sys
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, RisingEdge, ReadOnly, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, ReadOnly, Timer
 import numpy as np
 
 _ROOT = os.environ.get("DESIGN_ROOT", "/foss/designs/lora-mimo")
@@ -157,3 +157,17 @@ async def test_bit_exact_vs_model_distinct_paths(dut):
             await ClockCycles(dut.clk_32m, gap)
     assert clipped > 0, "stimulus never drove |raw - dc_est| past int8 (saturation path unexercised)"
     dut._log.info(f"{n} samples x 8 paths exact; {clipped} overflow-range diffs exercised")
+
+
+@cocotb.test()
+async def test_reset_works_without_a_clock(dut):
+    """RESETB may be asserted with IQ_CLK stopped (errata #72): every output must clear at once."""
+    clock = Clock(dut.clk_32m, CLK_NS, unit="ns")
+    clock.start()
+    await _reset(dut)
+    assert all(await _sample(dut, 77)), "the outputs never moved, so the reset would show nothing"
+    await FallingEdge(dut.clk_32m)
+    clock.stop()
+    dut.rst_n.value = 0
+    await Timer(1, unit="ns")
+    assert [getattr(dut, n).value.to_signed() for n in CHANNEL_OUTPUTS] == [0] * 8

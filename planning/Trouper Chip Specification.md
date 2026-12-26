@@ -332,7 +332,7 @@ Master datapath controller. Sequences packet phase, weight gating, and mode latc
 
 ### 4.8 MRC Combiner (`mrc_combiner.v`) — TRPR-MRC
 
-Computes ŷ[n] = w^H · x[n] per sample in the time domain.
+Computes ŷ[n] = Σ w_k · x_k[n] (W written already conjugated) per sample in the time domain.
 
 | ID | Pri | Type | Requirement | Verif |
 |---|---|---|---|---|
@@ -385,8 +385,9 @@ margin expiry: REPLAY_ACTIVE asserts; read pointer starts at buf_base and advanc
 W_COMMIT (before packet end): gates only W_VALID in the combiner — replayed stream is weighted
         from the commit onward; a commit after replay start also sets sticky W_COMMIT_LATE
         (WGT_CTRL 0x1E[4]); no commit → replay runs in combiner bypass
-Packet end: REPLAY_ACTIVE de-asserts; circular capture resumes; a commit after packet end is
-        inert and latches sticky REPLAY_MISSED
+Packet end: REPLAY_ACTIVE de-asserts; circular capture resumes; a commit after packet end
+        latches sticky REPLAY_MISSED and starts no replay, but sets W_VALID in idle and locks the next
+        packet's weights out (errata #73): never commit after packet end
 ```
 
 #### 4.10.1 QPI Core, Init & Pad Ownership (shared substrate) — TRPR-PSR
@@ -428,7 +429,7 @@ The "FIFO" between capture and weight availability: every sample is captured con
 |---|---|---|---|---|
 | TRPR-PSR-002 | C | F | The controller SHALL continuously stream all decimated I/Q samples to PSRAM in a circular buffer pattern, recording every sample from power-on. On `sc_lock`, the controller SHALL latch the current PSRAM write address as the packet start pointer (`buf_base`). | T |
 | TRPR-PSR-003 | C | F | **Continuous-delay replay (supersedes the former W_COMMIT-triggered rewind):** replay SHALL start at the expiry of a margin of `REPLAY_DELAY_SAMPLES` captured samples measured from the `training_done` rising edge — not on `W_COMMIT`. At margin expiry the controller asserts `REPLAY_ACTIVE` and reads from `buf_base`, advancing in lockstep with ongoing capture writes as a fixed-depth delay line, presenting the full packet including preamble to the MRC combiner at the live rate (500 kS/s). `W_COMMIT` gates only the combiner's `W_VALID`; it does not start, stop, or reposition replay. | T |
-| TRPR-PSR-004 | C | F | **Late/absent commit handling:** if `packet_end` arrives before replay has started, sticky `REPLAY_MISSED` SHALL latch; if no `W_COMMIT` arrives before `packet_end`, any subsequent commit SHALL be inert (packet base invalidated) — the packet was presented in bypass. A commit arriving after replay start but before `packet_end` SHALL take effect from the commit onward and SHALL set the sticky `W_COMMIT_LATE` flag (`WGT_CTRL` 0x1E[4]). | T |
+| TRPR-PSR-004 | C | F | **Late/absent commit handling:** if `packet_end` arrives before replay has started, sticky `REPLAY_MISSED` SHALL latch; if no `W_COMMIT` arrives before `packet_end`, a later commit SHALL start no replay (packet base invalidated) — the packet was presented in bypass. It does not stay in that packet: it sets `W_VALID` while idle and locks the next packet's weights out (errata #73), so firmware SHALL NOT commit after `packet_end`. A commit arriving after replay start but before `packet_end` SHALL take effect from the commit onward and SHALL set the sticky `W_COMMIT_LATE` flag (`WGT_CTRL` 0x1E[4]). | T |
 | TRPR-PSR-005 | H | F | The controller SHALL store samples in int8 format: 1 byte per I component + 1 byte per Q component per branch = **8 bytes per sample** for NR=4, in order i0,q0,i1,q1,i2,q2,i3,q3. No other storage width is implemented. | T |
 | TRPR-PSR-015 | C | P | **Buffer capacity (worst case SF12/125 kHz, int8 I/Q mode):** `M = 1 << (SF + sample_shift) = 2^14 = 16384` samples/symbol; maximum occupied depth ≈ 8 × 16384 × 8 bytes = **1 MiB**. The APS6404L provides 8 MiB; headroom ≥ 8×. No overflow SHALL occur for SF ≤ 12 at either supported bandwidth. | A |
 | TRPR-PSR-020 | C | F | **No-skip detection.** The controller SHALL latch a sticky `SAMPLE_SKIP` flag (`PSRAM_STATUS` 0x71[2], clearable via `PSRAM_CLR_ERR` 0x70[1]) if any `iq_valid` is asserted while a prior QPI transaction is still in progress — i.e. any decimated sample that cannot be captured. Under all supported bandwidths (125 kHz, 250 kHz) the timing budget of TRPR-PSR-014 guarantees this condition never occurs and `SAMPLE_SKIP` SHALL remain 0; the flag exists to make any out-of-budget condition observable rather than silent. Verified by a directed sustained-`iq_valid` test that asserts `SAMPLE_SKIP=0` across a full packet at 125 and 250 kHz. | T |

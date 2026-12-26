@@ -1,0 +1,16 @@
+# training_acc: every Z entry equals the clamped sum of its products over the window (unbounded).
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+prove: depth 2
+cover: mode cover
+cover: depth 125
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal tacc_math.v
+prep -top training_acc
+[files]
+build/tacc_math.v

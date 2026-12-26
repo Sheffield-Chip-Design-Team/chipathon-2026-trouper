@@ -94,7 +94,9 @@ For a quick calibration (AGC only), M=32 (256 µs) is sufficient — 1.6% of SF7
 Run `agc_calibrate()` once per packet gap, targeting a quiet period (noise only). The measured noise floor drives the SX1257 gain:
 - Too high → reduce LNA gain
 - Too low → increase LNA gain
-- Target: noise floor ≈ 300–500 LSB² (≈ 17–22 LSB RMS), keeping ADC well away from clipping
+- Target: noise floor at least 1,024 LSB² (32 LSB RMS), keeping ADC well away from clipping. The earlier target of
+  300–500 LSB² (17–22 LSB RMS) is at the level where the packet detector stops working: below about 19 LSB RMS it can
+  never lock (`cocotb/chip_limits`)
 
 ### 2. Signal energy measurement during reception
 

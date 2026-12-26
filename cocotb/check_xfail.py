@@ -15,11 +15,11 @@ import xml.etree.ElementTree as ET
 # suite -> (number of tests, {failing test name: regex its message must match})
 EXPECTED = {
     "pkt_timeout_states": (3, {  # Open Risk #64
-        "test_preamble_acq_timeout_is_ignored": r"not acted on in ST_PREAMBLE_ACQ.*Open Risk #64",
-        "test_wpending_timeout_is_ignored": r"ignored in ST_W_PENDING.*Open Risk #64",
+        "test_preamble_acq_timeout_is_ignored": r"asserted for 2562 ticks.*not acted on in ST_PREAMBLE_ACQ.*Open Risk #64",
+        "test_wpending_timeout_is_ignored": r"asserted for 3330 ticks.*ignored in ST_W_PENDING.*Open Risk #64",
     }),
     "dbg_qpi_busy": (1, {  # Open Risk #67
-        "test_qpi_busy_probe_stuck_after_init": r"never read 0 .*Open Risk #67",
+        "test_qpi_busy_probe_stuck_after_init": r"never read 0 over 40000 cycles while the real qpi_busy was low on 1\d{4} of them.*Open Risk #67",
     }),
     "packet_end_capture": (64, {  # Open Risk #84: offsets 0-26 lose a capture
         f"test_capture_continuity/pe_offset={n}":
@@ -37,15 +37,17 @@ def check(suite, path):
     """Return a list of differences from the expected result (empty = as expected)."""
     total, expected = EXPECTED[suite]
     cases = list(ET.parse(path).getroot().iter("testcase"))
-    failed = {}
+    failed, diffs = {}, []
+    for name in sorted({case.get("name") for case in cases if sum(c.get("name") == case.get("name") for c in cases) > 1}):
+        diffs.append(f"{name} reported more than once")
     for case in cases:
-        bad = case.find("failure")
-        if bad is None:
-            bad = case.find("error")
-        if bad is not None:
-            failed[case.get("name")] = bad.get("error_msg") or bad.get("message") or ""
+        bad = case.findall("failure") + case.findall("error")
+        if bad:
+            failed[case.get("name")] = bad[0].get("error_msg") or bad[0].get("message") or ""
+        for extra in bad[1:]:
+            diffs.append(f"{case.get('name')} has a second error: "
+                         f"{short(extra.get('error_msg') or extra.get('message') or '')}")
 
-    diffs = []
     if len(cases) != total:
         diffs.append(f"ran {len(cases)} tests, expected {total}")
     skipped = sum(case.find("skipped") is not None for case in cases)

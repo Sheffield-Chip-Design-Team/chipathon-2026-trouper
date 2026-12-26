@@ -23,6 +23,7 @@
     reg [7:0]  st_npre = 8'd8;
     reg [15:0] st_npay = 16'd20;
     reg        st_go   = 1'b0;      // toggle to launch one packet
+    reg        st_restart = 1'b0;   // toggle to clear all noise and sigma-delta state (repeatable noise)
     reg [31:0] st_seed = 32'd1;
     reg        st_cw   = 1'b0;      // 1: plain CW instead of chirps (debug)
 
@@ -40,7 +41,7 @@
 
     reg [3:0] IQ_DATA_I = 4'd0, IQ_DATA_Q = 4'd0;
 
-    reg        st_go_q = 1'b0;
+    reg        st_go_q = 1'b0, st_restart_q = 1'b0;
     reg [39:0] st_t = 0;
     reg [63:0] st_rng = 64'h9E3779B97F4A7C15;
     reg [5:0]  st_ndiv = 0;
@@ -77,6 +78,14 @@
     end
 
     always @(posedge IQ_CLK) begin
+        st_restart_q <= st_restart;
+        if (st_restart != st_restart_q) begin
+            st_rng = 64'h9E3779B97F4A7C15 ^ {st_seed, st_seed};
+            st_phase = 0.0;
+            for (st_j = 0; st_j < 4; st_j = st_j + 1) begin
+                st_ni[st_j] = 0.0; st_nq[st_j] = 0.0; st_acc_i[st_j] = 0.0; st_acc_q[st_j] = 0.0;
+            end
+        end
         // ---- packet launch ----
         st_go_q <= st_go;
         if (st_go != st_go_q && !st_busy) begin
@@ -144,7 +153,7 @@
         end
 
         // ---- noise: fresh Gaussian per rail every 32 clocks (1 MS/s) ----
-        st_ndiv <= st_ndiv + 6'd1;
+        st_ndiv <= (st_restart != st_restart_q) ? 6'd0 : st_ndiv + 6'd1;
         if (st_ndiv[4:0] == 5'd0) begin
             for (st_j = 0; st_j < 4; st_j = st_j + 1) begin
                 st_gauss(st_g); st_ni[st_j] = st_g * $itor(st_noise) / 16.0;

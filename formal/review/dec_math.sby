@@ -1,0 +1,11 @@
+# sd_decimator_poly: every output is the filter formula applied to its own channel's history (unbounded).
+[options]
+mode prove
+depth 2
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal dec_math.v
+prep -top sd_decimator_poly
+[files]
+build/dec_math.v

@@ -1,7 +1,8 @@
-"""classify/io: pin-driven tests for mutants 305 306 507 508 513 518 (psram_ops TB + extended pin-only PSRAM model)."""
+"""classify/io: pin-driven tests for mutants 516 305 306 507 508 513 518 (psram_ops TB + extended pin-only PSRAM model)."""
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge, Timer, Edge
+from cocotb.triggers import RisingEdge, FallingEdge, ReadOnly, Timer, Edge
+from cocotb.utils import get_sim_time
 from test_trouper_top import CLK_NS, SCK_HALF, spi_read, spi_write, _spi_byte
 
 def I(s): return int(s.value)
@@ -51,9 +52,20 @@ async def t_init_roundtrip(dut):
     assert got == PAT, f"debug readback mismatch: {[hex(x) for x in got]}"
 
 @cocotb.test()
+async def t_write_burst_length(dut):
+    """516: every burst the model sees while capture runs has exactly the right number of SCK pulses
+    (24 for a write). An extra or missing pulse still leaves the data intact in the model, so count bursts."""
+    await boot(dut)
+    t0, w0 = I(dut.u_psram.ntrunc), I(dut.u_psram.nwr)
+    await Timer(200_000, unit="ns")
+    t1, w1 = I(dut.u_psram.ntrunc), I(dut.u_psram.nwr)
+    assert w1 - w0 >= 50, f"only {w1 - w0} write bursts seen"
+    assert t1 == t0, f"{t1 - t0} of {w1 - w0} bursts have the wrong number of SCK pulses"
+
+@cocotb.test()
 async def t_trim_dbg(dut):
     """513: PSRAM_RD_TRIM=n delays the debug-read capture by exactly n SCK cycles.
-    Suite gap_psram_trim runs it with +TRIMN=1 +DIN=31.25 (default here: n=0, no delay): a board round-trip delay of n cycles must be exactly compensated by trim=n."""
+    Suite gap_psram_trim runs it with TRIM=1..4, default 3 (default here: n=0, no delay): a board round-trip delay of n cycles must be exactly compensated by trim=n."""
     n = int(cocotb.plusargs.get("TRIMN", 0))
     await boot(dut)
     await dbg_write(dut, 0xC000, PAT)
@@ -120,24 +132,37 @@ async def t_sck_cs_high(dut):
 
 @cocotb.test()
 async def t_owner_sck(dut):
-    """518: with QSPI_OWNER=1 the PSRAM_SCK pin must stay low; toggle ownership at every phase of the
-    64-cycle capture period and around debug bursts."""
+    """518: QSPI_OWNER asked for at every phase of the 64-cycle capture period, with a debug read just started. A running
+    transfer ends first. The last clock pulse of a transfer comes with CE# already high; it may fall on the very clock of
+    the hand-over, at full width. After that PSRAM_SCK stays low until ownership is given back."""
     await boot(dut)
-    edges = {"n": 0}; own = {"v": 0}
-    p = dut.u_dut.u_psram
+    p, bad, n = dut.u_dut.u_psram, [], {"handed": 0, "reads": 0, "last": 0}
+    async def count(sig, name):
+        while True:
+            await RisingEdge(sig)
+            n[name] += 1
+            if name == "handed": n["at"] = get_sim_time("ps")
     async def mon():
         while True:
             await RisingEdge(dut.psram_sck)
-            if I(p.qspi_owner_eff): edges["n"] += 1
-    cocotb.start_soon(mon())
-    tot = 0
-    for ph in range(0, 70, 3):
+            t = get_sim_time("ps")
+            await ReadOnly()
+            if I(p.qspi_owner_eff):
+                late, ce = t - n["at"], I(dut.psram_ce_n)
+                await FallingEdge(dut.psram_sck)
+                n["last"] += 1
+                if late or not ce or get_sim_time("ps") - t != CLK_NS * 500: bad.append((late, ce, get_sim_time("ps") - t))
+    for c in (count(p.qspi_owner_eff, "handed"), count(p.dbg_rd_trig, "reads"), mon()): cocotb.start_soon(c)
+    phases = range(0, 70, 3)
+    for ph in phases:
         while not I(p.iq_valid): await RisingEdge(dut.IQ_CLK)
         await Timer(ph * CLK_NS + 3, unit="ns")
-        cocotb.start_soon(spi_write(dut, 0x75, 0x01))
+        read = cocotb.start_soon(spi_write(dut, 0x75, 0x01))
         await spi_write(dut, 0x70, 0x09)
+        await read
         await Timer(70 * CLK_NS, unit="ns")
         await spi_write(dut, 0x70, 0x01)
         await Timer(140 * CLK_NS, unit="ns")
-    dut._log.info(f"IOLOG owner_sck edges_while_owner_eff={edges['n']}")
-    assert edges["n"] == 0
+    dut._log.info(f"IOLOG owner_sck {n} bad={bad}")
+    assert n["handed"] == n["reads"] == len(phases), f"the hand-over or the read did not happen: {n}"
+    assert not bad, f"(ps after the hand-over, CE#, width): {bad[:8]}"

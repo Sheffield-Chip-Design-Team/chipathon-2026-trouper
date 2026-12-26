@@ -11,7 +11,9 @@ TOPLEVEL_LANG  = verilog
 TOPLEVEL            = tb_trouper_cocotb
 COCOTB_TEST_MODULES = test_gap_psram_pins
 COCOTB_TEST_FILTER  ?= t_trim_dbg
-PLUSARGS            += +TRIMN=1 +DIN=31.25
+# TRIM=1..4 selects the setting; the board delay is TRIM clocks. 2 or more also exercises the wait counter (mutant 513).
+TRIM                ?= 3
+PLUSARGS            += +TRIMN=$(TRIM) +DIN=$(shell python3 -c "print(31.25*$(TRIM))")
 export COCOTB_TEST_FILTER
 
 DESIGN_ROOT   ?= /foss/designs/lora-mimo

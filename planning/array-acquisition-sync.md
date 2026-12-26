@@ -257,6 +257,7 @@ stimulus and chip B's IQ inputs held at zero. 7/7 PASS, SGE job 5265,
 | `test_force_lock_does_not_drive_the_wire` | `SC_FORCE_LOCK` asserts A's `sc_lock` but never reaches `OE` or chip B. |
 | `test_open_drain_invariant_and_tieoffs` | Neither chip ever drives a 1, and the pad controls match the `bi_t` configuration above. |
 | `test_epoch_offset_is_stable_across_sf_bw` | The A→B epoch offset is one constant across SF7/BW250, SF7/BW125 and SF8/BW250 — which is what makes a single `SYNC_EPOCH_LAG_SAMPLES` legitimate — and is 0 after compensation. |
+| `cocotb/array_combo` | Lock, reset and hold on the same few clocks. Chips released from reset some clocks apart start at most 5 clocks apart with timing references less than one sample apart. A chip reset or held at any clock around the lock lets go of the line, and does not start from a line that is still low when it returns. |
 | `test_peer_lock_suppresses_local_detector` | A peer-synced chip ignores its own correlator: `timing_ref` never moves and it never re-drives the wire. |
 | `test_sync_releases_and_rearms` | Packet timeout releases the wire on both chips, `sc_lock` clears, and a second packet syncs over the same link. |
 

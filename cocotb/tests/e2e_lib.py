@@ -19,46 +19,54 @@ import numpy as np
 import cocotb
 from cocotb.triggers import Timer, RisingEdge, First
 
-from test_trouper_top import spi_read, spi_write, spi_burst_write, _spi_byte, SCK_HALF
+from known_issue import known_issue
+from test_trouper_top import spi_read, spi_write, spi_burst_write, _spi_byte, one_transfer, SCK_HALF
 
 CLK_NS = 31.25
 BAND = 3
 
 
-# Tests that fail on the current RTL and document a known limitation (2026-12 gap review).
-# They are registered with expect_fail so the suite stays green and an unexpected pass is
-# reported; see reports/verification-gap-review-2026-12.md for each group.
-_KNOWN_FAIL_PREFIX = {
-    "x_overlap": "a packet that overlaps the previous one is replayed from the wrong samples",
-    "var_backdate3_sf": "REPLAY_BACKDATE=3 on a back-to-back second packet replays the wrong samples",
-    "wrap_sf7_b3_hits3_bd3": "REPLAY_BACKDATE=3 with SC_HITS_REQ=3: replay does not start at timing_ref-3M",
-    "var_antsel2_allstrong": "SC_ANT_SEL=2 with all antennas strong: timing_ref up to 1.6 symbols late",
-    "noise_sf7_bw125_n40_scfilt": "single-symbol false hits on pure noise with SC_FILT=1",
-    "noise_sf7_bw250_n40_scfilt": "single-symbol false hits on pure noise with SC_FILT=1",
-    "noise_stat_": "single-symbol false hits on noise near the level guard (23.5-24 codes rms)",
-}
-_KNOWN_FAIL_EXACT_EXCLUDE = ("var_backdate3_gap4",)
+# Tests that document a known limit of the taped-out chip, with the failure each must show (2026-12 gap review).
+# Every item of the failure list must match, so another bug in the same test is not hidden.
+_SLIP = r"/pkt[23]: (replay starts 1 sample early|\d+/\d+ replayed samples differ|replay offset segments \(k, off, sample#\): \[\(0, -2, \d+\), \(\d+, -1, \d+\)\])"
+_LATE = r"/pkt[12]: timing_ref is 1\.[56]\d\d symbols after the true preamble start"
+_HITS = r"^%d single-symbol hits on pure noise in %d evaluations"          # exact: test_e2e_noise.py fixes the noise
+_KNOWN = (  # name prefix, regex every reported failure must match, reason
+    ("x_overlap", _SLIP, "a packet that overlaps the previous one is replayed one sample off (workaround: test_e2e_overlap.py)"),
+    ("var_backdate3_sf", _SLIP, "REPLAY_BACKDATE=3 on a back-to-back second packet replays one sample off"),
+    ("wrap_sf7_b3_hits3_bd3", _SLIP, "REPLAY_BACKDATE=3 on a back-to-back second packet replays one sample off"),
+    ("var_antsel2_allstrong", _LATE, "SC_ANT_SEL=2 with all antennas strong: timing_ref up to 1.7 symbols late"),
+    ("noise_sf7_bw125_n40_scfilt", _HITS % (1, 1500), "single-symbol false hits on pure noise with SC_FILT=1"),
+    ("noise_sf7_bw250_n40_scfilt", _HITS % (5, 2500), "single-symbol false hits on pure noise with SC_FILT=1"),
+    ("noise_guard_sf7_bw250_n24", _HITS % (1, 2500), "single-symbol false hits on noise near the level guard (23.5-24 codes rms)"),
+    ("noise_stat_sf7_bw250_n24_long", _HITS % (4, 12000), "single-symbol false hits on noise near the level guard (23.5-24 codes rms)"),
+    ("noise_stat_sf7_bw250_n24_hits1", _HITS % (1, 12000), "single-symbol false hits on noise near the level guard (23.5-24 codes rms)"),
+)
 
 
 def known_fail(name):
-    if name.startswith(_KNOWN_FAIL_EXACT_EXCLUDE):
-        return False
-    if name.startswith("wrap_"):
-        return name in _KNOWN_FAIL_PREFIX
-    return any(name.startswith(p) for p in _KNOWN_FAIL_PREFIX)
+    """Regex for the known failure of test `name`, or None."""
+    if name.startswith("var_backdate3_gap4"):
+        return None
+    for prefix, signature, _ in _KNOWN:
+        if name == prefix if prefix.startswith("wrap_") else name.startswith(prefix):
+            return signature
+    return None
 
 
 def register(mod_globals, name, coro):
-    """Register coro as cocotb test `name`, expect_fail if it documents a known limitation."""
+    """Register coro as cocotb test `name`, as a known issue if it documents one."""
     coro.__name__ = name
     coro.__qualname__ = name
-    mod_globals[name] = cocotb.test(expect_fail=known_fail(name))(coro)
+    signature = known_fail(name)
+    mod_globals[name] = known_issue(signature, every=True)(coro) if signature else cocotb.test()(coro)
 
 
 def sgn(v):
     return v.to_signed()
 
 
+@one_transfer
 async def spi_burst_read(dut, addr, n):
     dut.HOST_CS.value = 0
     await Timer(SCK_HALF, unit="ns")
@@ -88,7 +96,7 @@ class Cfg:
                  mask=0xF, trim=0, backdate=None, amps=(40, 28, 20, 34),
                  phases=(0, 75, 230, 160), noise=4.0, cfo=0, npre=8, lead=3.37,
                  timeout=None, replay_delay=None, seed=1, name=None, model_extra_skip=None,
-                 gap=1.3, npkts=2, thr=None):
+                 gap=1.3, npkts=2, thr=None, window=8, backoff=1):
         self.__dict__.update(locals())
         del self.__dict__['self']
         self.ss = 1 if bw == 250 else 2
@@ -96,7 +104,7 @@ class Cfg:
         bd = 1 if backdate is None else backdate
         rd = 1500 if replay_delay is None else replay_delay
         if timeout is None:
-            self.timeout = 10 + bd + math.ceil(rd / self.M) + max(1, math.ceil(2500 / self.M))
+            self.timeout = 2 + window + bd + math.ceil(rd / self.M) + max(1, math.ceil(2500 / self.M))
         self.npay = max(2, self.timeout - npre - 6)
         self.sym_ns = self.M * 64 * CLK_NS
         self.name = name or f"sf{sf}bw{bw}"
@@ -152,11 +160,12 @@ class Rec:
                 y=(c.y_i.value.to_signed(), c.y_q.value.to_signed()),
                 mrc=int(c.use_mrc_r.value), ra=int(u.psram_replay_active_w.value),
                 sil=int(u.psram_silence.value), pa=int(u.packet_active.value),
+                pgs=int(u.rb_comb_post_gain_shift.value), bo=int(u.rb_remod_backoff_shift.value),
                 rin=(u.remod_in_i.value.to_signed(), u.remod_in_q.value.to_signed()),
                 rm=(d.mon_rm_i.value.to_signed(), d.mon_rm_q.value.to_signed())))
 
 
-async def reset_and_configure(dut, cfg, log):
+async def reset_and_configure(dut, cfg, log, restart_noise=False):
     d = dut
     d.HOST_CS.value = 1
     d.SPI_MOSI.value = 0
@@ -173,6 +182,8 @@ async def reset_and_configure(dut, cfg, log):
     d.st_npay.value = cfg.npay
     d.st_seed.value = cfg.seed
     d.psram_rd_skip.value = 5 + (cfg.trim if cfg.model_extra_skip is None else cfg.model_extra_skip)
+    if restart_noise:       # during reset, so that nothing of an earlier test stays in the chip's filters
+        d.st_restart.value = 1 - int(d.st_restart.value)
     await Timer(8 * CLK_NS, unit="ns")
     d.RESETB.value = 1
     await Timer(16 * CLK_NS, unit="ns")
@@ -196,8 +207,8 @@ async def reset_and_configure(dut, cfg, log):
         await spi_write(d, 0x0D, cfg.thr & 0xFF)
     if cfg.ant_sel or cfg.sc_filt:
         await spi_write(d, 0x1B, (cfg.sc_filt << 2) | cfg.ant_sel)
-    if cfg.tacc_filt:
-        await spi_write(d, 0x27, 0x08 | (cfg.tacc_filt << 5))
+    if cfg.tacc_filt or cfg.window != 8:
+        await spi_write(d, 0x27, cfg.window | (cfg.tacc_filt << 5))
     if cfg.mask != 0xF:
         await spi_write(d, 0x08, (cfg.mask << 4))
     if cfg.trim:
@@ -213,7 +224,7 @@ async def reset_and_configure(dut, cfg, log):
     assert await spi_read(d, 0x0B) == cfg.timeout
     assert await spi_read(d, 0x0E) == (2 if cfg.hits is None else cfg.hits)
     assert await spi_read(d, 0x1B) == ((cfg.sc_filt << 2) | cfg.ant_sel)
-    assert await spi_read(d, 0x27) == (0x08 | (cfg.tacc_filt << 5))
+    assert await spi_read(d, 0x27) == (cfg.window | (cfg.tacc_filt << 5))
     assert await spi_read(d, 0x7A) == cfg.trim
     # PSRAM up, wait INIT_DONE
     await spi_write(d, 0x70, 0x01)
@@ -428,7 +439,7 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
     ck((ast >> 4) == cfg.mask and (ast & 3) == 0, f"ACTIVE_STATUS=0x{ast:02X}, expected mask {cfg.mask:X} mode 0")
     # buf_base arithmetic (address-exact; see test_replay_data._assert_buf_base_arith)
     nbd = int(p.replay_backdate_syms.value)
-    ck(nbd == (1 if cfg.backdate is None else cfg.backdate), f"replay_backdate_syms={nbd}")
+    ck(nbd in getattr(cfg, 'backdates', [1 if cfg.backdate is None else cfg.backdate]), f"replay_backdate_syms={nbd}")
     exp_bb = (int(p.lat_wr_ptr_bb.value) - (((int(p.lat_iq_sample_cnt_bb.value) - int(p.lat_timing_ref_bb.value)) + nbd * M) << 3)) & 0x7FFFFF
     ck(int(p.buf_base.value) == exp_bb, f"buf_base 0x{int(p.buf_base.value):06X} != 0x{exp_bb:06X}")
     info.update(buf_base=int(p.buf_base.value), wr_ptr_lock=int(p.lat_wr_ptr_bb.value))
@@ -438,7 +449,7 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
         await spi_write(d, 0x1E, 0x01)
 
     # ---- IRQ: TRAINING_DONE ----
-    if not await wait_irq_pin(d, 12 * cfg.sym_ns):
+    if not await wait_irq_pin(d, (cfg.window + 4) * cfg.sym_ns):
         ck(False, "no IRQ (training_done) within 12 symbols of lock")
         return None
     st = await confirm_read(d, 0x02)
@@ -468,7 +479,7 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
     D = (1 << cfg.ss) if cfg.tacc_filt else 1
     zmatch = None
     for off in range(-BAND, BAND + 1):
-        b = tref + 8 * M - 1 + off
+        b = tref + cfg.window * M - 1 + off
         for a_adj in range(D):
             nraw = n_acc * D - a_adj
             a = b - nraw + 1
@@ -480,9 +491,12 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
                 break
         if zmatch:
             break
-    ck(zmatch is not None, f"Z accumulators do not equal spec model sum over any window ending timing_ref+8M-1+-{BAND} (n_acc={n_acc})")
+    ck(zmatch is not None, f"Z accumulators do not equal spec model sum over any window ending timing_ref+{cfg.window}M-1+-{BAND} (n_acc={n_acc})")
+    first = (hits + 1) * M + 1                       # training starts on the sample after the lock
+    ck(zmatch is None or zmatch == (0, first, cfg.window * M - first),
+       f"training window (end offset, first sample, length) {zmatch}, expected {(0, first, cfg.window * M - first)} from timing_ref")
     info.update(n_acc=n_acc, zmatch=zmatch, zdiag=diag, zwin_start_rel=(zmatch[1] if zmatch else None))
-    ck(abs(tdone - (tref + 8 * M)) <= 3, f"training_done at sample {tdone}, expected timing_ref+8M={tref + 8 * M}")
+    ck(abs(tdone - (tref + cfg.window * M)) <= 3, f"training_done at sample {tdone}, expected timing_ref+{cfg.window}M={tref + cfg.window * M}")
 
     # ---- weights (firmware eigenvector path) ----
     w8 = None
@@ -506,7 +520,7 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
         info.update(amp=[round(a, 1) for a in amp], est_out=round(est * (1 << pgs), 1), pgs=pgs)
         for i, bte in enumerate(wbytes):
             await spi_write(d, 0x30 + i, bte)
-        await spi_write(d, 0x0F, 0x10 | pgs)
+        await spi_write(d, 0x0F, cfg.backoff << 4 | pgs)
         await spi_write(d, 0x1E, 0x01)                 # W_COMMIT
         commit_samp = int(u.iq_samp_cnt.value)
         await Timer(8 * CLK_NS, unit="ns")
@@ -618,6 +632,8 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
         got = [r[1] for r in rp]
         off, h = align(rec.live, got, anchor)
         ck(h == min(32, len(got)), f"replay does not start at timing_ref-{nbd}M (+-{BAND}): best {h}/32 at off={off}")
+        # the sample captured at timing_ref carries the count before it: the replay starts exactly there
+        ck(h < min(32, len(got)) or off == -1, f"replay starts {abs(off + 1)} sample{'s' * (abs(off + 1) != 1)} {'early' if off < -1 else 'late'}")
         mism = [k for k in range(len(got)) if rec.live.get(anchor + off + k) != got[k]]
         ck(not mism, f"{len(mism)}/{len(got)} replayed samples differ from the captured stream "
                      f"(first k={mism[0] if mism else None}: got {got[mism[0]] if mism else None} exp {rec.live.get(anchor + off + mism[0]) if mism else None})")
@@ -668,7 +684,7 @@ async def run_packet(dut, cfg, rec, res, tag, *, do_w=True, single_z=True, pgs_o
             if exp != yy['y']:
                 n_bad += 1
                 first_bad = first_bad or (yy['cnt'], x, yy['y'], exp)
-            exp_r = (yy['y'][0] >> 1, yy['y'][1] >> 1)
+            exp_r = (yy['y'][0] >> cfg.backoff, yy['y'][1] >> cfg.backoff)
             if yy['rin'] != exp_r:
                 n_rin_bad += 1
             yrep.append(yy)

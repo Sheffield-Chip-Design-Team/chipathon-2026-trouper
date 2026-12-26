@@ -1,5 +1,9 @@
 # Firmware Spec (Grouper Project for Trouper)
 
+> **A40 (taped out):** there is no Grouper, no `GRP_*` bus and no CPU on or next to the chip. A Raspberry Pi over SPI is the
+> only master (`fpga-emul/tools/pi_packet_host.py`). Sections 0 to 0b and 3a (write rules, timeouts, blind mode) apply to it;
+> the memory map, the `GRP_*` interface, boot and interrupt sections do not.
+
 This note is the implementation handoff for the ASIC PicoRV32 firmware workstream.
 
 It is intentionally narrower than [blocks/PicoRV32 Integration](blocks/PicoRV32%20Integration.md):
@@ -97,6 +101,10 @@ From `IRQ_STATUS` / `IRQ_CLEAR`:
 - `IRQ_NOISE_READY`
 
 ### Primary firmware-owned outputs
+
+> A40 (job 9813) has no `COND_NUM`, `SNR_0`, `NULL_QUALITY`, `NOISE_WIN_CTRL` or `SX_*` registers. They were removed
+> from the RTL (see the removed list in `Register Map.md`). On A40 the host keeps its own diagnostics, and noise
+> windows use `TACC_NOISE_TRIG` (`0x1F`).
 
 The firmware must be able to write:
 - `COND_NUM`
@@ -196,14 +204,15 @@ No write hung the chip, and every one recovered by the next packet. The rules:
 |---|---|
 | §0 gated set | Write only under `RX_HOLD`; otherwise dropped and `CFG_WR_REJECTED` set. |
 | `DBG_CTRL0/1` `0x04`/`0x06`, `SC_FORCE_LOCK` `0x19` | Dropped while `PACKET_ACTIVE` (flagged `CFG_WR_REJECTED`). |
-| `REPLAY_DELAY` `0x77`/`0x78`, `REPLAY_BACKDATE` `0x7B`, `PSRAM_EN` `0x70[0]` | Dropped while `PACKET_ACTIVE` **with no flag**: read back to confirm. `REPLAY_DELAY` longer than the packet means the replay never starts and the packet is lost downstream. |
+| `REPLAY_DELAY` `0x77`/`0x78`, `REPLAY_BACKDATE` `0x7B`, `PSRAM_EN` `0x70[0]` | Dropped while `PACKET_ACTIVE`. The first two set `CFG_WR_REJECTED` (`0x1A[1]`), `PSRAM_EN` sets **no flag**: read back to confirm. After each packet end write `REPLAY_BACKDATE=0`, and 1 again `SC_HITS_REQ`+1.2 symbols later: this keeps the sample lost at the packet end (#77) out of the next replay. At SF7/250 kHz the first write must land within 1.5 ms. `REPLAY_DELAY` longer than the packet means the replay never starts and the packet is lost downstream. |
 | W shadow `0x30`–`0x3F` | Dropped from commit until packet end (`W_WR_REJECTED`). Write W only after `TRAINING_DONE`, then commit once. A stray `W_COMMIT` any time from just before the preamble up to `TRAINING_DONE` locks out that packet's real weights. |
 | `RX_HOLD` `0x1A` | Never assert while receiving: before training it loses the packet. Any pulse re-anchors the SC symbol grid (benign, ≤ 1 symbol). |
-| `QSPI_OWNER` `0x70[3]`, `PSRAM_RD_TRIM` `0x7A` | Not gated. Mid-packet they destroy that packet's output; before lock they prevent lock. Bring-up only, with `RX_HOLD` set. |
-| `PSRAM_DBG_CTRL` `0x75` triggers | Not gated before lock: a debug access during the preamble delays lock by one symbol. Use only with `RX_HOLD` set. |
+| `QSPI_OWNER` `0x70[3]` | Not gated. Mid-packet it destroys that packet's output; before lock it prevents lock. Bring-up only, with `RX_HOLD` set. |
+| `PSRAM_RD_TRIM` `0x7A` | Dropped while `PACKET_ACTIVE` (flagged `CFG_WR_REJECTED`). Before lock a wrong value prevents lock. Set it with `RX_HOLD` set, 0 to 4 only (#77). |
+| `PSRAM_DBG_CTRL` `0x75` triggers | Not gated before lock: a debug access during the preamble drops one captured sample (`SAMPLE_SKIP`): the lock can come one symbol later and the replay is one sample short from there on. Use only with `RX_HOLD` set. |
 | `SC_FORCE_LOCK` `0x19` | In the gap it starts a fake packet that can overlap the next preamble. Bring-up only. |
 | `TACC_NOISE_TRIG` `0x1F` | Rejected while training/active (`NOISE_TRIG_REJECTED`). Trigger only between packets. |
-| `SC_THR` `0x0C`/`0x0D`, `COMB_CFG`, `MIMO_CTRL` | Not gated. A new `SC_THR` applies from the next evaluation, so change it between packets. |
+| `SC_THR` `0x0C`/`0x0D`, `COMB_CFG`, `MIMO_CTRL` | Not gated. A new `SC_THR` applies from the next evaluation: change it only with `RX_HOLD` set. |
 | `TACC_FILT` `0x27[5]`, `BW_CFG` `0x0A` with `BLIND_EN` | Change only while `BLIND_EN` is 0 and ≥ 2 µs after clearing it, never in the write that sets or clears `BLIND_EN` (§3a). Timing requirement, not a bench finding: `RX_HOLD` does not stop the accumulator in blind mode. |
 
 ## 0b. PKT_TIMEOUT_SYMS per SF (Open Risks #14, bench-checked 2026-12-08)
@@ -214,12 +223,12 @@ The reset value (80) truncates SF7 payloads above ~26 B: the packet ends T symbo
 |---|---|---|
 | 7 | 255 (≤152 B) | 255 (≤148 B) |
 | 8 | 255 (≤174 B) | 255 (≤174 B) |
-| 9 | 180 | 255 |
-| 10 | 100 | 255 |
+| 9 | 180 | 255 (≤197 B) |
+| 10 | 100 | 255 (≤219 B) |
 | 11 | 110 | 250 |
-| 12 | 100 | 235 |
+| 12 | 100 | 255 (≤220 B) |
 
-Values cover the LoRaWAN EU868 max PHY payload (preamble 8, CR 4/5, CRC) with ~3 symbols margin, except SF7/SF8 where the 8-bit cap limits payloads to the sizes shown. Larger T lengthens the post-packet window in which no new packet can lock, so a deployment with known short payloads should size T down. Bench: synthetic SF7/BW250, SF7/BW125 and SF8/BW250 cut within ~1 symbol of the formula (conservative), and the 148/152/174 B limits pass at T=255; real Heltec SF7/BW250 packets (24/32/64 B) behaved as predicted at T=80 and T=255 (18/18). SF9–12 rows are formula-only.
+Values cover the LoRaWAN EU868 max PHY payload (preamble 8, CR 4/5, CRC) with ~3 symbols margin, except where the 8-bit cap limits payloads to the sizes shown (SF7, SF8, and SF9, SF10 and SF12 at 250 kHz). Larger T lengthens the post-packet window in which no new packet can lock, so a deployment with known short payloads should size T down. Bench: synthetic SF7/BW250, SF7/BW125 and SF8/BW250 cut within ~1 symbol of the formula (conservative), and the 148/152/174 B limits pass at T=255; real Heltec SF7/BW250 packets (24/32/64 B) behaved as predicted at T=80 and T=255 (18/18). SF9–12: full-length packets pass in RTL simulation at every setting (`packet_host_long_payload_every_setting`), not on the bench.
 
 ## 1. Minimal Bring-Up Firmware
 
@@ -288,6 +297,11 @@ The assignee should implement in this order:
 3. software EGC
 4. optional noise-weighted MRC when per-branch `σ²_ema` estimates are available
 
+The Pi packet host (`pi_packet_host.py`, `eig4.c`) does noise-weighted MRC from the packet's own Z: `|h_k|²` follows from
+the cross terms (`Z_kl·Z_lm·Z_mk / |Z_lm|²`, averaged over the pairs l,m), and the rest of `Z_kk` is that branch's noise.
+It needs three working antennas; with fewer it only removes the common noise floor.
+If the cross terms do not fit one transmitter (another packet on the air), it uses the plain eigenvector instead.
+
 Full `NT=2` ALMMSE is out of scope — this is an NT=1 design. NT=1 noise-weighted
 MRC is allowed as the diagonal-noise MMSE special case; it is not a multi-user detector.
 
@@ -321,11 +335,10 @@ This is an RX-only ASIC. There is no transmit path, no TDD sequencing, and no PA
 This is explicitly a stretch task.
 
 ### Required behavior
-- use `IRQ_NOISE_READY`
+- use `IRQ_NOISE_READY`, with the check in `docs/A40 Silicon Errata.md` (#75): the flag alone can cover a spoilt window
 - read noise-window `Z_j`
 - derive and commit null weights if this path is enabled
-- write `NULL_QUALITY`
-- clear `NOISE_EN` before normal preamble training resumes
+- keep a null-quality figure in the host (no register on A40)
 
 ### Acceptance criteria
 - firmware respects the sequencing documented in the register map
