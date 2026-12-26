@@ -47,7 +47,7 @@ def top_src():
 
 @pytest.fixture(scope="module")
 def ports(top_src):
-    m = re.search(r"module trouper_top \((.*?)\n\);", top_src, re.S)
+    m = re.search(r"module trouper_top (?:#\(.*?\n\) )?\((.*?)\n\);", top_src, re.S)
     assert m, "could not locate the trouper_top port list"
     return m.group(1), top_src[m.end():]
 

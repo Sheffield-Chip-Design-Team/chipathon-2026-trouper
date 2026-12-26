@@ -1,0 +1,13 @@
+# dc_removal: the eight channels are not swapped (complete: only wiring surrounds the channels).
+[options]
+mode bmc
+depth 4
+[engines]
+smtbmc
+[script]
+read_verilog -sv -formal dc_removal.v
+read_verilog -sv -formal dc_wire_fv.sv
+prep -top dc_wire_fv
+[files]
+build/dc_removal.v
+dc_wire_fv.sv

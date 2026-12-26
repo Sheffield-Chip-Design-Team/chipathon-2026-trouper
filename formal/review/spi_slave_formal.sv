@@ -388,17 +388,42 @@ module spi_slave_formal (
         if (rst_n && re_edge)
             a_re_edge_has_credit: cover (1'b1 || re_credit);
 
+    // SPI_SCK is far slower than the core clock (2 MHz against 32): at least one core clock edge between any two of
+    // its edges. Without it the solver fits whole bytes between two core clocks, which the spacing above cannot see.
+    (* gclk *) reg gclk;
+    reg f_sck, f_clk, f_seen;
+    initial f_seen = 1'b0;
+    always @(posedge gclk) begin
+        f_sck <= SPI_SCK; f_clk <= clk_32m;
+        if (SPI_SCK != f_sck) begin
+            m_sck_slower_than_clk: assume (f_seen);
+            f_seen <= clk_32m && !f_clk;
+        end else if (clk_32m && !f_clk) f_seen <= 1'b1;
+    end
+
+    // Delivery to the bank: every synchronised edge gives reg_we for two cycles and reg_re for one, and
+    // nothing else does. The bounded proof (depth 45) ends before the first write reaches the bank.
+    reg we_edge_q, we_edge_qq, re_edge_q;
+    always @(posedge clk_32m or negedge rst_n)
+        if (!rst_n) {we_edge_q, we_edge_qq, re_edge_q} <= 3'b0;
+        else        {we_edge_q, we_edge_qq, re_edge_q} <= {we_edge, we_edge_q, re_edge};
+    always @(posedge clk_32m)
+        if (rst_n) begin
+            n_we_delivered: assert (reg_we == (we_edge_q || we_edge_qq));
+            n_re_delivered: assert (reg_re == re_edge_q);
+        end
+
     // Mailbox stability end-to-end: whenever the DUT's own output reg_we is
     // asserted, its bundled address/data equal exactly what was latched at
     // the source toggle event that this delivery corresponds to.
     always @(posedge clk_32m)
         if (rst_n && reg_we) begin
-            a_mailbox_addr_correct: cover (1'b1 || reg_wr_addr == {1'b0, we_addr_snap});
-            a_mailbox_wdata_correct: cover (1'b1 || reg_wdata   == we_wdata_snap);
+            n_mailbox_addr:  assert (reg_wr_addr == {1'b0, we_addr_snap});
+            n_mailbox_wdata: assert (reg_wdata   == we_wdata_snap);
         end
     always @(posedge clk_32m)
         if (rst_n && reg_re)
-            a_re_mailbox_addr_correct: cover (1'b1 || reg_re_addr == {1'b0, re_addr_snap});
+            n_re_mailbox_addr: assert (reg_re_addr == {1'b0, re_addr_snap});
 
     // -----------------------------------------------------------------------
     // E. Non-vacuity: reachability cover points (checked by the `cover` task
@@ -408,7 +433,7 @@ module spi_slave_formal (
         if (rst_n) begin
             c_write_delivered: cover (reg_we);
             c_read_delivered:  cover (reg_re);
-            c_both_credits_concurrent: cover (we_credit && re_credit);
+            // c_both_credits_concurrent (kept in ../spi_slave_formal.sv) needs an SPI clock faster than the core clock
         end
     end
     always @(posedge SPI_SCK) begin

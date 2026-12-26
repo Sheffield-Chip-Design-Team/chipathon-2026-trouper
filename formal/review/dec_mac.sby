@@ -1,0 +1,20 @@
+# sd_decimator_poly filters: equal to their formulas for all inputs (combinational, so one step is complete).
+[tasks]
+hb1
+hb2
+cic
+[options]
+mode bmc
+depth 1
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal sd_decimator_poly.v
+read_verilog -sv -formal dec_mac_fv.sv
+prep -flatten -top dec_mac_fv
+hb1: delete t:$check n:*x_hb2 n:*x_cic %u %i
+hb2: delete t:$check n:*x_hb1 n:*x_cic %u %i
+cic: delete t:$check n:*x_hb1 n:*x_hb2 %u %i
+[files]
+build/sd_decimator_poly.v
+dec_mac_fv.sv

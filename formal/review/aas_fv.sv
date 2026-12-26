@@ -10,6 +10,10 @@ module aas_fv (input wire clk, rst_n, en, llp, lll, pa, pd, hold, acq);
         oe_q <= oe; plp_q <= plp; a <= {a[2:0], acq}; end
     // line seen released (after 2-FF sync) since the last packet_done / rx_hold / reset
     always @(posedge clk) if (!rst_n) seen_hi <= 0; else if (pd || hold) seen_hi <= 0; else if (a[1] && rq) seen_hi <= 1;
+    // the same with the synchroniser's reset value: the line counts as released after a reset
+    reg [1:0] m; reg idle, idle_q;
+    always @(posedge clk or negedge rst_n) if (!rst_n) begin m <= 2'b11; idle <= 0; idle_q <= 0; end
+        else begin m <= {m[0], acq}; idle <= (pd || hold) ? 1'b0 : (idle || m[1]); idle_q <= idle; end
     always @(posedge clk) if (past && rst_n && rq) begin
         if (oe && !oe_q) p_drive_cause: assert (llp_q && en_q && !hold_q && !pa_q && !pd_q);
         if (pd_q || hold_q || !en_q) p_release: assert (!oe);
@@ -17,6 +21,7 @@ module aas_fv (input wire clk, rst_n, en, llp, lll, pa, pd, hold, acq);
         if (plp) begin
             p_peer_cause:   assert (en_q && !hold_q && !pa_q && !lll_q && !llp_q);
             p_peer_oneshot: assert (!plp_q);
+            p_peer_idle:    assert (idle_q);   // the line was seen released since the last packet or hold
             if (up == 3'd4) p_peer_edge: assert (a[3:2] == 2'b10);
             else p_peer_edge_rst: assert (a[2] == 1'b0 && hold_q == 1'b0);   // a synchronised 1->0 on the pad
         end

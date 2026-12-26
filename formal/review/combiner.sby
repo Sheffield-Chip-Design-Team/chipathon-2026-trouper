@@ -1,0 +1,16 @@
+# mrc_combiner: output equals the spec formula for every sample, weight, gain and mode.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+prove: depth 2
+cover: mode cover
+cover: depth 45
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal combiner.v
+prep -top mrc_combiner
+[files]
+build/combiner.v

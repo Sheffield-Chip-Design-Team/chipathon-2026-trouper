@@ -1,5 +1,6 @@
 # SPI slave end to end, unbounded (pdr): the byte written to reg_bank is the MOSI byte,
-# write/read addresses are the current address, every MISO bit is the addressed read data.
+# write/read addresses are the current address, every MISO bit is the addressed read data, and each write
+# strobe reaches the bank for two cycles (reads: one) with the address and data latched for it.
 # The repo checker's own assertions are turned into covers in this copy (they are proved,
 # bounded, by formal/spi_slave.sby); only the n_* properties are proved here.
 [tasks]

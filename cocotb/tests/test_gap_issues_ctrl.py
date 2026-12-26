@@ -1,11 +1,12 @@
 """Contract tests for open control-plane issues (2026-12 gap review, second pass).
 
-Tests marked expect_fail assert the INTENDED behaviour and fail on the current RTL; an
+Tests marked known_issue assert the INTENDED behaviour and fail on the current RTL; an
 unexpected pass means the issue was fixed. See reports/verification-gap-review-2026-12.md.
 """
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import Timer, RisingEdge
+from known_issue import known_issue
 from test_trouper_top import CLK_NS, spi_read, spi_write, spi_burst_write, release_rx_hold
 
 SF = 7; M = 1 << (SF + 1); SYM_NS = M * 64 * CLK_NS
@@ -84,7 +85,7 @@ async def spi_burst_read(dut, addr, n):
 
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^fresh weights rejected and no W_MISSED")
 async def issue_idle_commit_must_not_lock_out_next_packet(dut):
     """A W_COMMIT that lands outside a packet (late host, or firmware reacting to the
     TRAINING_DONE raised by a noise window) must not stop the next packet's weights from
@@ -108,7 +109,7 @@ async def issue_idle_commit_must_not_lock_out_next_packet(dut):
     assert w0 == 0x22 or (ps & 0x80), "fresh weights rejected and no W_MISSED: packet combined with stale weights, silently"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^1 capture\(s\) lost at packet end with SAMPLE_SKIP=0")
 async def issue_no_capture_lost_at_packet_end(dut):
     """Ending a replayed packet must not drop a captured sample without flagging it.
     Current RTL: the packet-end abort always lands in a write burst; one sample is lost,
@@ -125,7 +126,7 @@ async def rd_trim_4_replays_cleanly(dut):
     assert st_mid & 0x10 and not (st1 & 0x04)
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^SAMPLE_SKIP at PSRAM_RD_TRIM=5")
 async def issue_rd_trim_5_and_6_as_documented(dut):
     """Register Map 0x7A and the reg_bank comment say only values >= 7 overrun.
     Current RTL: trim 5 already sets SAMPLE_SKIP and drops about half the replay."""
@@ -134,7 +135,7 @@ async def issue_rd_trim_5_and_6_as_documented(dut):
     assert not (st1 & 0x04), "SAMPLE_SKIP at PSRAM_RD_TRIM=5 (documented limit is 7)"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^read burst stuck at 0x79: \['0xdc', '0x5', '0x0', '0x0', '0x0'\]")
 async def issue_burst_address_exemptions_are_directional(dut):
     """spi_slave.v header: 0x76 holds the address for READ bursts, 0x79 for WRITE bursts.
     Current RTL holds at both addresses in both directions, so a config write burst

@@ -1,6 +1,6 @@
 """Contract tests for open RTL issues found in the 2026-12 verification gap review.
 
-Each test asserts the INTENDED behaviour and is marked expect_fail: it fails on the
+Each test asserts the INTENDED behaviour and is marked known_issue: it fails on the
 current RTL (that failure is the reproduction) and turns into an unexpected pass when
 the issue is fixed, at which point drop the marker and move the test to gap_ctrl.
 See reports/verification-gap-review-2026-12.md for the issue each one belongs to.
@@ -8,6 +8,7 @@ See reports/verification-gap-review-2026-12.md for the issue each one belongs to
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer
+from known_issue import known_issue
 from test_trouper_top import CLK_NS, spi_read, spi_write, spi_burst_write
 from test_bypass_e2e import _reset_and_lock
 from gap_common import n_acc
@@ -24,7 +25,7 @@ async def _wait(dut, f, n, tag):
     assert False, f"timeout waiting for {tag}"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^W_PENDING still 1 after an accepted W_COMMIT")
 async def issue_w_pending_clears_after_commit(dut):
     """PACKET_STATUS.W_PENDING must drop once W_COMMIT is accepted, and read 0 in IDLE.
     Current RTL: stays 1 after the commit and after the packet ends."""
@@ -42,7 +43,7 @@ async def issue_w_pending_clears_after_commit(dut):
     assert not idle & 0x20, "W_PENDING still 1 in IDLE"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"NOISE_READY=1 but N_ACC is not the noise window: \[\(69, \d+\), \(70, \d+\), \(71, \d+\), \(72, \d+\)\]")
 async def issue_noise_ready_only_on_full_measurement(dut):
     """NOISE_READY must not be raised when the noise window was pre-empted by a lock.
     Current RTL: a peer lock 69-72 clocks after the drain starts leaves NOISE_READY=1
@@ -66,7 +67,7 @@ async def issue_noise_ready_only_on_full_measurement(dut):
     assert not bad, f"NOISE_READY=1 but N_ACC is not the noise window: {bad}"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^out-of-range SF_CFG accepted: \{0: 0, 6: 6, 13: 13, 15: 15\}")
 async def issue_sf_cfg_out_of_range_rejected(dut):
     """SF_CFG outside 7..12 must be rejected or clamped. Current RTL stores 0..15 as written."""
     cocotb.start_soon(Clock(dut.IQ_CLK, CLK_NS, unit="ns").start())

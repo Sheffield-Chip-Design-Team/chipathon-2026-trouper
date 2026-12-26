@@ -12,7 +12,7 @@ depth 230
 smtbmc
 [script]
 read_verilog -sv psram_buf_ctrl.v packet_ctrl_fsm.v
-read_verilog -sv -formal glue_fv.sv
+read_verilog -sv -formal -D STRICT glue_fv.sv
 prep -top glue_fv
 [files]
 ../../src/control/psram_buf_ctrl.v

@@ -151,4 +151,12 @@ module bringup_src_formal #(
     always @(posedge clk)
         if (past_valid && rst_n && src_valid) assert (div == {CW{1'b0}});
 
+    // Exact cadence. The divider restarts from 0 on reset or disable, and src_valid is the registered terminal
+    // count and nothing else, so samples are exactly DECIM clocks apart and the first comes DECIM clocks after enable.
+    always @(posedge clk)
+        if (past_valid && (!rst_n_q || !en_q)) a_div_restart: assert (div == {CW{1'b0}});
+
+    always @(posedge clk)
+        if (past_valid) a_valid_exact: assert (src_valid == (rst_n_q && en_q && div_q == DECIM[CW-1:0] - 1'b1));
+
 endmodule

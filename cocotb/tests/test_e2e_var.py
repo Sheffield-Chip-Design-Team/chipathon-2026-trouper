@@ -6,7 +6,7 @@ def _mk(name, **kw):
     async def t(dut):
         cfg = Cfg(name=name, **kw)
         res, rec = await run_flow(dut, cfg)
-        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     register(globals(), name, t)
 
 SEL_AMPS = {1: (8, 40, 7, 6), 2: (7, 8, 40, 6), 3: (6, 7, 8, 40)}

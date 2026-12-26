@@ -17,6 +17,8 @@ Same-edge precedence (decided 2026-10-10): a set landing on the same clk_en
 edge as an IRQ_CLEAR of that bit WINS -- a new event is never lost to a clear.
 """
 
+import random
+
 import cocotb
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
 
@@ -162,3 +164,26 @@ async def test_irq_set_wins_over_same_edge_clear(dut):
             f"bit {b}: same-edge set lost to IRQ_CLEAR or bit {other} not cleared (0x{v:02X})"
         await write_reg(dut, IRQ_CLEAR, 1 << b)
         assert await _status(dut) == 0, f"bit {b}: plain clear after the race failed"
+
+
+@cocotb.test()
+async def test_irq_random_sets_and_clears(dut):
+    """3,000 clocks of random events and clears on every legal bit, without a reset in between, against a one-line
+    model of the register. clk_en is on, as in the other tests here."""
+    await _bring_up(dut)
+    rng, model, seen = random.Random(82), 0, set()
+    await FallingEdge(dut.clk)
+    for i in range(3000):
+        event = rng.randrange(32) & rng.randrange(32)
+        clear = rng.choice((None, None, rng.randrange(256)))
+        dut.irq_set.value, dut.addr.value = event, IRQ_CLEAR
+        dut.wdata.value, dut.we.value = clear or 0, int(clear is not None)
+        await FallingEdge(dut.clk)
+        for b in range(5):
+            seen.add((b, model >> b & 1, event >> b & 1, None if clear is None else clear >> b & 1))
+        model = model & ~(clear or 0) | event
+        got = int(dut.irq_status_dbg.value)
+        assert (got, int(dut.irq_out.value)) == (model, int(model != 0)), f"clock {i}: {got:#04x}, expected {model:#04x}"
+    dut.we.value = dut.irq_set.value = 0
+    assert len(seen) == 5 * 2 * 2 * 3, "some combination of state, event and clear never happened"
+    assert await _status(dut) == model

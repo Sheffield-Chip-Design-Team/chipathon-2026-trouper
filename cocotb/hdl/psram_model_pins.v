@@ -9,6 +9,13 @@ module psram_model #(parameter ADDR_BITS=23, parameter RD_LAUNCH_SKIP=5, paramet
   reg [3:0] mem [0:(1<<NADDR)-1];
   real TACLK, TKOH, DIN; // ACLK selectable; DIN = extra round-trip delay
   localparam real TSP=2.0, THD=2.0, TCSP=2.5, TCHD=3.0, TCPH=18.0, THZ=5.5, TCEM=4000.0;
+  // Pins the ASIC does not drive float. +SIOFLOAT=0..15 fixes the level seen there (board pulls);
+  // 16 = a new random level on every rising SCK. Default 0. Matters when a chip-only reset leaves the
+  // device in QPI: the start-up commands then drive SIO0 only and the device decodes all four pins.
+  integer flt; reg [3:0] fv;
+  initial begin if (!$value$plusargs("SIOFLOAT=%d",flt)) flt=0; fv=(flt>15)?4'h0:flt[3:0]; end
+  always @(negedge sck) if (flt>15) fv=$urandom;
+  wire [3:0] sio_bus = (sio_out & sio_oe) | (fv & ~sio_oe);
   reg qpi; reg rsten; reg ready; integer cold, startqpi, nnotready, nreset; reg [7:0] cmd; reg [22:0] addr; integer n; // n = rising edges seen this CE# low
   reg rd, wr, drv; reg [NADDR-1:0] na; reg [3:0] nxt;
   real t_rise, t_fall, t_cefall, t_cerise, t_sio, t_oe_off, t_drv_off;
@@ -50,14 +57,14 @@ module psram_model #(parameter ADDR_BITS=23, parameter RD_LAUNCH_SKIP=5, paramet
   always @(posedge sck) if (!ce_n) begin
     if (n==0) begin if ($realtime-t_cefall<min_csp) min_csp=$realtime-t_cefall; if ($realtime-t_cefall<TCSP) v("tCSP",$realtime-t_cefall); end
     if (|sio_oe) begin if ($realtime-t_sio<min_sp) min_sp=$realtime-t_sio; if ($realtime-t_sio<TSP) v("tSP",$realtime-t_sio); end
-    if (!qpi) begin if (n<8) cmd={cmd[6:0],sio_out[0]}; end
+    if (!qpi) begin if (n<8) cmd={cmd[6:0],sio_bus[0]}; end
     else begin
-      if (n<2) cmd={cmd[3:0],sio_out};
-      else if (n<8) addr={addr[18:0],sio_out};
+      if (n<2) cmd={cmd[3:0],sio_bus};
+      else if (n<8) addr={addr[18:0],sio_bus};
       if (n==1) begin wr=(cmd==8'h02); rd=(cmd==8'hEB); if (cmd!=8'h02&&cmd!=8'hEB&&cmd!=8'hF5&&cmd!=8'h66&&cmd!=8'h99) v("bad QPI cmd",cmd); end
       if (n<8 && sio_oe!=4'hF) v("OE off in cmd/addr",n);
       if (n==7) na={addr[ADDR_BITS-1:0],1'b0};
-      if (wr && n>=8) begin if (ready) mem[na]=sio_out; na=na+1; if (sio_oe!=4'hF) v("OE off in wdata",n); end
+      if (wr && n>=8) begin if (ready) mem[na]=sio_bus; na=na+1; if (sio_oe!=4'hF) v("OE off in wdata",n); end
     end
     n=n+1; t_rise=$realtime;
   end

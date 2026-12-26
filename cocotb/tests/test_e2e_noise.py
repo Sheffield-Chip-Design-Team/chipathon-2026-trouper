@@ -7,7 +7,8 @@ from e2e_lib import register, Cfg, reset_and_configure, confirm_read, CLK_NS
 def _mk(name, nsym, **kw):
     async def t(dut):
         cfg = Cfg(name=name, amps=(0, 0, 0, 0), **kw)
-        await reset_and_configure(dut, cfg, dut._log)
+        # a fixed noise start, or the hit count depends on which tests ran before
+        await reset_and_configure(dut, cfg, dut._log, restart_noise=True)
         u = dut.u_dut
         p = u.u_psram
         # measure the decimated noise level on each antenna (first 4000 samples)

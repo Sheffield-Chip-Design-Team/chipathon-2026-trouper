@@ -1,6 +1,6 @@
 """Run the synchronous RPi driver on the chip's SPI pins at 2 MHz.
 
-From cocotb/blind_mode run make COCOTB_TEST_MODULES=test_pi_blind_host.
+Part of cocotb/pi_host.
 The clock is simulated. Linux scheduling and spidev overhead are excluded.
 """
 import io
@@ -72,7 +72,7 @@ async def pi_blind_spi(dut):
         assert len(blocks) >= 2 and all(b["used"] for b in blocks), blocks
         assert writes and all(len(w) == 16 and any(w[::2]) for w in writes)
         assert chip.rd(0x27) == bytes([8])
-        assert chip.rd(0x1A) == bytes([0])
+        assert chip.rd(0x1A) == bytes([1])                   # nobody serves the receiver from here on
 
     with patch.object(bus, "SCK_HALF", 250):
         await exercise()

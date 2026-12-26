@@ -77,11 +77,23 @@ module tb_array_pair #(
     assign ARRAY_ACQ_N = force_bus_high ? 1'b1
                                         : ~(A_ARRAY_ACQ_N_OE | B_ARRAY_ACQ_N_OE);
 
+    // For test_array_combo.py; idle at these reset values. Separate resets ([0] = A, [1] = B), and a tone (rf_on) or
+    // silence on the antennas from inside the bench, one bit per clock from a 512-clock pattern.
+    reg [1:0]   chip_rst = 2'b00, rf_on = 2'b00;
+    reg         rf_en = 1'b0;
+    reg [511:0] rf_i = 512'd0, rf_q = 512'd0;
+    reg [8:0]   rf_ptr = 9'd0;
+    always @(posedge IQ_CLK) rf_ptr <= rf_ptr + 9'd1;
+    wire [3:0] a_i = rf_en ? {4{rf_on[0] ? rf_i[rf_ptr] : rf_ptr[0]}} : A_IQ_DATA_I;
+    wire [3:0] a_q = rf_en ? {4{rf_on[0] ? rf_q[rf_ptr] : rf_ptr[0]}} : A_IQ_DATA_Q;
+    wire [3:0] b_i = rf_en ? {4{rf_on[1] ? rf_i[rf_ptr] : rf_ptr[0]}} : B_IQ_DATA_I;
+    wire [3:0] b_q = rf_en ? {4{rf_on[1] ? rf_q[rf_ptr] : rf_ptr[0]}} : B_IQ_DATA_Q;
+
     trouper_chip #(.PSRAM_ADDR_BITS(PSRAM_ADDR_BITS)) u_a (
         .clk               (IQ_CLK),
-        .rst_n             (RESETB),
-        .IQ_DATA_I         (A_IQ_DATA_I),
-        .IQ_DATA_Q         (A_IQ_DATA_Q),
+        .rst_n             (RESETB & ~chip_rst[0]),
+        .IQ_DATA_I         (a_i),
+        .IQ_DATA_Q         (a_q),
         .HOST_CS           (A_HOST_CS),
         .SPI_SCK           (A_SPI_SCK),
         .SPI_MOSI          (A_SPI_MOSI),
@@ -103,9 +115,9 @@ module tb_array_pair #(
 
     trouper_chip #(.PSRAM_ADDR_BITS(PSRAM_ADDR_BITS)) u_b (
         .clk               (IQ_CLK),
-        .rst_n             (RESETB),
-        .IQ_DATA_I         (B_IQ_DATA_I),
-        .IQ_DATA_Q         (B_IQ_DATA_Q),
+        .rst_n             (RESETB & ~chip_rst[1]),
+        .IQ_DATA_I         (b_i),
+        .IQ_DATA_Q         (b_q),
         .HOST_CS           (B_HOST_CS),
         .SPI_SCK           (B_SPI_SCK),
         .SPI_MOSI          (B_SPI_MOSI),

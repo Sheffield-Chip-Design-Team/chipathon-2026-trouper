@@ -1,5 +1,5 @@
 # cocotb/gap_issues/Makefile
-# Contract tests for OPEN RTL issues. Every test is expect_fail on the current RTL; an unexpected pass means the issue was fixed.
+# Contract tests for OPEN RTL issues. Every test is known_issue on the current RTL; an unexpected pass means the issue was fixed.
 #
 # Added by the 2026-12 verification gap review (reports/verification-gap-review-2026-12.md).
 # Usage (inside the chipathon26 container): make ; locally: cocotb/run_gap_local.sh gap_ctrl

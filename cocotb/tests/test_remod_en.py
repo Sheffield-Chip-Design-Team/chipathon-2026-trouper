@@ -30,6 +30,7 @@ import math
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge
+from known_issue import known_issue
 
 CLK_NS = 31.25
 SAMPLE_CLKS = 64          # OSR=64: one int8 input sample per 64 output bits
@@ -219,7 +220,7 @@ async def test_bounded_random_iq_retain_dither(dut):
     dut._log.info(f"bounded random I/Q: longest output run={run}")
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^assert 0 == 33|^in_i_lat")
 async def test_in_valid_holds_sample_and_retains_dither(dut):
     """Invalid-cycle pin changes cannot alter the held remodulator sample.
 
@@ -231,7 +232,7 @@ async def test_in_valid_holds_sample_and_retains_dither(dut):
     sample leaves in_i_lat near 0, not 33. The invalid-cycle hold property it
     targets is already covered black-box by test_boundary_stuck_run_sweep /
     test_bounded_random_iq_retain_dither / test_boundary_transitions_retain_dither
-    (all PASS). Drop expect_fail when this is reworked to drive a proper
+    (all PASS). Drop known_issue when this is reworked to drive a proper
     multi-sample warmup and check in_i_lat stability against a settled
     snapshot. Tracked in Open Risks #71.
     """
@@ -259,7 +260,7 @@ async def test_in_valid_holds_sample_and_retains_dither(dut):
     assert run < STUCK_RUN_LIMIT, f"in_valid timing sequence stuck for {run} cycles"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^boundary -90: re-enable differs from fresh start")
 async def test_boundary_reenable_equals_fresh_start(dut):
     """Enable recovery at the RMD-006 endpoints is bit-exact to fresh reset.
 
@@ -270,7 +271,7 @@ async def test_boundary_reenable_equals_fresh_start(dut):
     to a fresh reset. This omission is pre-existing (present in the original
     RTL import and unchanged by the 4th-order / multiplierless rework) and has
     zero silicon impact: trouper_top.v ties sd_remod.en to 1'b1, so `en` never
-    deasserts on-chip. Tracked in Open Risks; drop expect_fail when the two
+    deasserts on-chip. Tracked in Open Risks; drop known_issue when the two
     lines are added to the `!en` branch (only needed if `en` becomes live)."""
     cocotb.start_soon(Clock(dut.clk_32m, CLK_NS, unit="ns").start())
     for value in (-90, 90):
@@ -398,7 +399,7 @@ async def test_disable_holds_reset(dut):
         "test_remod_backoff.py STUCK_HEALTHY calibration)"
 
 
-@cocotb.test(expect_fail=True)
+@known_issue(r"^re-enabled output diverges .*first mismatch at bit 3 of 2560")
 async def test_reenable_equals_fresh_start(dut):
     """EXPECT_FAIL (2026-09-06) -- see test_boundary_reenable_equals_fresh_start:
     in_i_lat/in_q_lat are not cleared in the `!en` branch, so disable across an

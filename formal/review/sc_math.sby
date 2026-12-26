@@ -1,0 +1,18 @@
+# sc_detector: sums, scaling, decision, lock and timing_ref against the definition; timing_ref never before the last clear.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+prove: depth 2
+cover: mode cover
+cover: depth 100
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal sc_mul_any.v
+read_verilog -sv -formal sc_math.v
+prep -top sc_detector
+[files]
+build/sc_math.v
+sc_mul_any.v

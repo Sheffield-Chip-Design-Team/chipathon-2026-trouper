@@ -1,0 +1,16 @@
+# sd_remod: loop filter arithmetic, saturation and disable.
+[tasks]
+prove
+cover
+[options]
+prove: mode prove
+prove: depth 2
+cover: mode cover
+cover: depth 8
+[engines]
+smtbmc bitwuzla
+[script]
+read_verilog -sv -formal sd_remod_math.v
+prep -top sd_remod_multiplierless
+[files]
+build/sd_remod_math.v

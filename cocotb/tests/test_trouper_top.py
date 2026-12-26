@@ -15,10 +15,11 @@ Full scenario (sc_lock + training_done + remod + registers) runs for SF7 only;
 SF8-SF12 assert sc_lock only to keep sim time bounded.
 """
 
+import functools
 import math
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge, Timer
+from cocotb.triggers import Lock, RisingEdge, Timer
 
 CLK_NS   = 31.25    # 32 MHz
 SCK_HALF = 62.5     # 8 MHz SPI half-period (ns)
@@ -27,6 +28,18 @@ SCK_HALF = 62.5     # 8 MHz SPI half-period (ns)
 # ---------------------------------------------------------------------------
 # SPI helpers
 # ---------------------------------------------------------------------------
+
+_spi_bus = Lock()
+
+
+def one_transfer(f):
+    """Two routines of a test may both use the SPI bus: one transfer finishes before the next begins."""
+    @functools.wraps(f)
+    async def transfer(*args, **kw):
+        async with _spi_bus:
+            return await f(*args, **kw)
+    return transfer
+
 
 async def _spi_byte(dut, tx):
     rx = 0
@@ -40,6 +53,7 @@ async def _spi_byte(dut, tx):
     return rx
 
 
+@one_transfer
 async def spi_write(dut, addr, data):
     dut.HOST_CS.value = 0
     await Timer(SCK_HALF, unit="ns")
@@ -77,6 +91,7 @@ async def assert_rx_hold(dut):
     await spi_write(dut, 0x1A, 0x01)
 
 
+@one_transfer
 async def spi_read(dut, addr):
     dut.HOST_CS.value = 0
     await Timer(SCK_HALF, unit="ns")
@@ -88,6 +103,7 @@ async def spi_read(dut, addr):
     return data
 
 
+@one_transfer
 async def spi_burst_write(dut, addr, data_bytes):
     dut.HOST_CS.value = 0
     await Timer(SCK_HALF, unit="ns")

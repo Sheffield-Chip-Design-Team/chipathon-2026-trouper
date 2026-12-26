@@ -7,7 +7,7 @@ def _mk(name, flow_kw=None, expect_fail_ok=False, **kw):
         cfg = Cfg(name=name, **kw)
         res, rec = await run_flow(dut, cfg, **(flow_kw or {}))
         if not expect_fail_ok:
-            assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+            assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     register(globals(), name, t)
 
 _mk("x_shortgap_sf7", gap=0.02, npkts=3)
@@ -80,7 +80,7 @@ def _mk_reconf(name, seq):
             await run_packet(dut, c, rec, res, c.name)
         for f in res.fail:
             dut._log.error("E2E-FAIL " + f)
-        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     register(globals(), name, t)
 
 _mk_reconf("x_reconf_7_250__9_125__7_250", [(7, 250, {}), (9, 125, {}), (7, 250, {})])
@@ -131,7 +131,7 @@ def _mk_noise(name, mode, **kw):
         await run_packet(d, cfg, rec, res, f"{name}/pkt2")
         for f in res.fail:
             d._log.error("E2E-FAIL " + f)
-        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     register(globals(), name, t)
 
 _mk_noise("x_noise_complete_then_pkt", "complete")
@@ -199,7 +199,7 @@ def _mk_race(name, deltas, clks, **kw):
                 pe = inf['pa_fall']
         for f in res.fail:
             d._log.error("E2E-FAIL " + f)
-        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     register(globals(), name, t)
 
 _mk_race("x_noise_race_sf7", list(range(-8, 6)), (0, 21, 42))
@@ -230,7 +230,7 @@ def _mk_seq(name, kws, **kw):
             await Timer(int(g * cfg.sym_ns), unit="ns")
         for f in res.fail:
             d._log.error("E2E-FAIL " + f)
-        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail[:6])
+        assert not res.fail, f"{len(res.fail)} failures: " + " | ".join(res.fail)
     register(globals(), name, t)
 
 _mk_seq("x_latecommit_sf7", [dict(late_commit=700), dict(), dict(late_commit=5), dict()])

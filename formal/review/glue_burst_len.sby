@@ -1,0 +1,16 @@
+# EXPECTED TO FAIL (issue #74): packet end cuts a PSRAM read burst short.
+[tasks]
+bmc
+[options]
+bmc: mode bmc
+depth 230
+[engines]
+smtbmc
+[script]
+read_verilog -sv psram_buf_ctrl.v packet_ctrl_fsm.v
+read_verilog -sv -formal -D BURST glue_fv.sv
+prep -top glue_fv
+[files]
+../../src/control/psram_buf_ctrl.v
+../../src/control/packet_ctrl_fsm.v
+glue_fv.sv
